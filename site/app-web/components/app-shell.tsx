@@ -36,16 +36,32 @@ export function AppShell({ children, acessos, ponto }: { children: React.ReactNo
     embutido ||
     pathname === "/login" ||
     pathname === "/portal/login" ||
+    pathname === "/servicos/login" ||
     pathname === "/privacidade" ||
     pathname?.startsWith("/noticias") ||
     pathname?.startsWith("/evento/");
   const isPortal = pathname?.startsWith("/portal") && !semMenu;
+  const isServicos = (pathname === "/servicos" || pathname?.startsWith("/servicos/")) && !semMenu;
 
   if (semMenu) {
     return (
       <>
         <RouteLoadingBar />
         <main className="min-h-screen">{children}</main>
+      </>
+    );
+  }
+
+  // Portal de Serviços: cabeçalho próprio em cada página; nada do administrativo (menu, avisos da equipe, ponto),
+  // mesmo que a pessoa também esteja logada nele no mesmo navegador.
+  if (isServicos) {
+    return (
+      <>
+        <RouteLoadingBar />
+        <div className="flex flex-col min-h-screen">
+          <main className="flex-1 min-w-0">{children}</main>
+          <RodapePrivacidade />
+        </div>
       </>
     );
   }

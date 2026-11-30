@@ -35,6 +35,7 @@ export function AcessoPessoaForm({
 }) {
   const [marcados, setMarcados] = useState<Set<string>>(new Set(marcadosIniciais));
   const controlado = !marcados.has("diretor") && PAPEIS_CONTROLADOS.some((p) => marcados.has(p));
+  const soServicos = marcados.size === 1 && marcados.has("servicos");
 
   function alternar(id: string) {
     setMarcados((atual) => {
@@ -76,6 +77,13 @@ export function AcessoPessoaForm({
           Salvar
         </BotaoSubmit>
       </div>
+
+      {soServicos && (
+        <div className="mt-2 ml-0 md:ml-52 border border-amber-300 bg-amber-50 text-amber-800 rounded-lg px-3 py-2 text-[11px]">
+          Só “Serviços Imobiliários” marcado: ao salvar, esta pessoa entra apenas no portal de Serviços e <strong>deixa de entrar no administrativo e no portal do corretor</strong>. Se ela usa esses
+          acessos, marque-os também.
+        </div>
+      )}
 
       {controlado && (
         <div className="mt-2 ml-0 md:ml-52 border border-blue-200 bg-blue-50/50 rounded-lg p-3">

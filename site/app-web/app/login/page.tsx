@@ -4,6 +4,8 @@ import { loginAction, criarMensagemSacAction } from "./actions";
 import { loginPortalViaSiteAction } from "@/app/portal/actions";
 import { AdminLoginPanel } from "@/components/site/admin-login-panel";
 import { PortalLoginPanel } from "@/components/site/portal-login-panel";
+import { ServicosLoginPanel } from "@/components/site/servicos-login-panel";
+import { loginServicosViaSiteAction } from "@/app/servicos/actions";
 import { ShareButton } from "@/components/site/share-button";
 import { PublicacaoCard } from "@/components/site/publicacao-card";
 import { EventoCard } from "@/components/site/evento-card";
@@ -44,10 +46,12 @@ export default async function LoginPage({
     sac_erro?: string;
     erro_portal?: string;
     email_portal?: string;
+    erro_servicos?: string;
+    email_servicos?: string;
     motivo?: string;
   }>;
 }) {
-  const { erro, next, sac_ok, sac_erro, erro_portal, email_portal, motivo } = await searchParams;
+  const { erro, next, sac_ok, sac_erro, erro_portal, email_portal, erro_servicos, email_servicos, motivo } = await searchParams;
   // Controle de ponto: a sessão encerra sozinha depois de 10 min sem uso.
   const erroAdmin = erro ?? (motivo === "inatividade" ? "Sua sessão foi encerrada por inatividade (10 minutos sem uso). Entre de novo para continuar." : undefined);
 
@@ -124,15 +128,16 @@ export default async function LoginPage({
     <div className="min-h-screen bg-appbg">
       {/* Header */}
       <header className="bg-primary">
-        <div className="max-w-5xl mx-auto px-4 py-4 flex items-center justify-between">
+        <div className="max-w-5xl mx-auto px-4 py-4 flex items-center justify-between gap-3 flex-wrap">
           <div className="flex items-center gap-2">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/logo-192.png" alt="SisEng" className="h-10 w-10" />
             <div className="text-white/60 text-[11px]">sistema interno</div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <PortalLoginPanel action={loginPortalViaSiteAction} erro={erro_portal} emailInicial={email_portal} />
             <AdminLoginPanel action={loginAction} erro={erroAdmin} next={next} />
+            <ServicosLoginPanel action={loginServicosViaSiteAction} erro={erro_servicos} emailInicial={email_servicos} />
           </div>
         </div>
       </header>

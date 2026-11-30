@@ -5,6 +5,7 @@ import { acessosDaSessao, nivelNaRota } from "@/lib/acessos";
 
 const ADMIN_COOKIE = "sis_admin_session";
 const PORTAL_COOKIE = "sis_portal_session";
+const SERVICOS_COOKIE = "sis_servicos_session";
 
 // Reset diário: todo dia às 3h (Porto Velho), toda sessão vira inválida,
 // mesmo com token ainda dentro do prazo normal — ver
@@ -33,6 +34,14 @@ export async function middleware(req: NextRequest) {
     if (pathname === "/portal/login") return NextResponse.next();
     const token = req.cookies.get(PORTAL_COOKIE)?.value;
     if (!(await sessaoValida(token, secret))) return NextResponse.redirect(new URL("/portal/login", req.url));
+    return NextResponse.next();
+  }
+
+  // Portal de Serviços Imobiliários — sessão própria (cada página confere também se o acesso continua valendo).
+  if (pathname === "/servicos" || pathname.startsWith("/servicos/")) {
+    if (pathname === "/servicos/login") return NextResponse.next();
+    const token = req.cookies.get(SERVICOS_COOKIE)?.value;
+    if (!(await sessaoValida(token, secret))) return NextResponse.redirect(new URL("/servicos/login", req.url));
     return NextResponse.next();
   }
 
@@ -65,6 +74,8 @@ export async function middleware(req: NextRequest) {
   // (Gravar é checado dentro de cada Server Action — ver requireEdicao em lib/auth.ts.)
   const nivel = nivelNaRota(acessosDaSessao(sessao), pathname, req.nextUrl.searchParams.get("embed") === "1");
   if (nivel === null) {
+    // sem nem o Dashboard (acesso retirado com a sessão aberta): volta ao login em vez de redirecionar em círculo
+    if (pathname === "/dashboard") return NextResponse.redirect(new URL("/login", req.url));
     const url = new URL("/dashboard", req.url);
     url.searchParams.set("negado", "1");
     return NextResponse.redirect(url);

@@ -6,7 +6,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { signSession, verifySession, sessaoExpiradaPeloResetDiario } from "@/lib/session";
-import { acessosDaSessao, nivelEmModulos, type ModuloId } from "@/lib/acessos";
+import { acessosDaSessao, nivelEmModulos, temAcessoAdministrativo, type ModuloId } from "@/lib/acessos";
 import { checarBloqueioLogin, registrarTentativaFalha, limparTentativas } from "@/lib/rate-limit";
 
 const ADMIN_COOKIE = "sis_admin_session";
@@ -212,7 +212,7 @@ export async function loginAdmin(email: string, senha: string): Promise<LoginRes
       status_funcao: "Ativo",
       email: { equals: emailNorm, mode: "insensitive" }
     },
-    select: { id: true, nome: true, senha_hash: true }
+    select: { id: true, nome: true, senha_hash: true, acessos: true }
   });
 
   if (!parceiro) {
@@ -237,6 +237,10 @@ export async function loginAdmin(email: string, senha: string): Promise<LoginRes
     return { ok: false, error: "Senha incorreta." };
   }
   limparTentativas(emailNorm);
+
+  if (!temAcessoAdministrativo(acessosDaSessao({ isAdm: await isAdmDoParceiro(parceiro.id), acessos: parceiro.acessos }))) {
+    return { ok: false, error: "Seu acesso é do portal de Serviços Imobiliários. Entre pelo botão “Serviços imobiliários”." };
+  }
 
   // Migração gradual e transparente pra contagem de iterações nova (ver
   // comentário em hashSenha) — só acontece depois de confirmar a senha

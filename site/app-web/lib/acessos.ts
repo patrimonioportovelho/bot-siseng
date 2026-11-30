@@ -27,6 +27,12 @@ export const ACESSOS = [
     id: "corretor",
     rotulo: "Corretor",
     descricao: "Portal do corretor completo e o Dashboard do administrativo (só consulta)."
+  },
+  {
+    id: "servicos",
+    rotulo: "Serviços Imobiliários",
+    descricao:
+      "Entra no portal de Serviços Imobiliários. Sozinho, não abre o administrativo nem o portal do corretor: quem usa esses também precisa ter os acessos deles marcados junto."
   }
 ] as const;
 
@@ -97,7 +103,9 @@ const MATRIZ: Record<AcessoEfetivo, Partial<Record<ModuloId, Nivel>>> = {
   },
   corretor: {
     dashboard: "ver"
-  }
+  },
+  // portal próprio (/servicos): nenhum módulo do administrativo
+  servicos: {}
 };
 
 export function acessoValido(id: string): id is AcessoId {
@@ -181,6 +189,9 @@ export function nivelNaRota(acessos: readonly AcessoEfetivo[], pathname: string,
   }
   return null;
 }
+
+// Quem só tem o acesso de Serviços não entra no administrativo.
+export const temAcessoAdministrativo = (acessos: readonly AcessoEfetivo[]) => nivelNaRota(acessos, "/dashboard") !== null;
 
 // Itens do menu lateral que a pessoa pode abrir.
 export function podeVerRotaDoMenu(acessos: readonly AcessoEfetivo[], href: string): boolean {

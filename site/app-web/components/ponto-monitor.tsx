@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { logoutAction } from "@/app/login/actions";
 import { solicitarLiberacaoAction } from "@/lib/ponto/actions";
-import { INATIVIDADE_MIN, INTERVALO_SINAL_BLOQUEADO_S, INTERVALO_SINAL_S, formatarMin } from "@/lib/ponto/regras";
+import { EVENTOS_ATIVIDADE, INATIVIDADE_MIN, INTERVALO_SINAL_BLOQUEADO_S, INTERVALO_SINAL_S, formatarMin } from "@/lib/ponto/regras";
 import type { StatusPonto } from "@/lib/ponto/servidor";
 
 type Status = Extract<StatusPonto, { controlado: true }>;
@@ -20,7 +20,7 @@ const OPCOES_TEMPO = [
 // administrativo:
 //  - manda um sinal de vida por minuto enquanto a pessoa USA a tela (aba visível e com atividade),
 //    então só o tempo de uso real conta;
-//  - sem mexer por 10 min, encerra a sessão; ao fechar a aba, avisa o servidor da saída;
+//  - sem mexer por 20 min (qualquer uso zera a contagem), encerra a sessão; ao fechar a aba, avisa o servidor da saída;
 //  - mostra as horas da semana, avisa perto do teto/fim do expediente e, passando do limite ou fora
 //    do expediente, cobre a tela com o pedido de liberação para a diretoria.
 export function PontoMonitor({ statusInicial }: { statusInicial: StatusPonto }) {
@@ -70,8 +70,13 @@ export function PontoMonitor({ statusInicial }: { statusInicial: StatusPonto }) 
     const marcar = () => {
       ultimaAtividade.current = Date.now();
     };
-    const eventos: (keyof WindowEventMap)[] = ["mousemove", "mousedown", "keydown", "scroll", "touchstart", "wheel"];
-    eventos.forEach((e) => window.addEventListener(e, marcar, { passive: true }));
+    // captura: pega o evento mesmo que algum componente (modal, lista rolável) o impeça de subir
+    EVENTOS_ATIVIDADE.forEach((e) => window.addEventListener(e, marcar, { passive: true, capture: true }));
+    // uso dentro do painel lateral (iframe da mesma origem) também zera a contagem
+    const aoReceber = (ev: MessageEvent) => {
+      if (ev.origin === window.location.origin && (ev.data as { sis?: string } | null)?.sis === "atividade") marcar();
+    };
+    window.addEventListener("message", aoReceber);
 
     const aoVoltar = () => {
       if (document.visibilityState !== "visible") return;
@@ -105,7 +110,8 @@ export function PontoMonitor({ statusInicial }: { statusInicial: StatusPonto }) 
     void enviarSinal();
 
     return () => {
-      eventos.forEach((e) => window.removeEventListener(e, marcar));
+      EVENTOS_ATIVIDADE.forEach((e) => window.removeEventListener(e, marcar, { capture: true }));
+      window.removeEventListener("message", aoReceber);
       document.removeEventListener("visibilitychange", aoVoltar);
       window.removeEventListener("pagehide", aoSair);
       window.clearInterval(timer);

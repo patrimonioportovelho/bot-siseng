@@ -52,8 +52,8 @@ export default async function LoginPage({
   }>;
 }) {
   const { erro, next, sac_ok, sac_erro, erro_portal, email_portal, erro_servicos, email_servicos, motivo } = await searchParams;
-  // Controle de ponto: a sessão encerra sozinha depois de 10 min sem uso.
-  const erroAdmin = erro ?? (motivo === "inatividade" ? "Sua sessão foi encerrada por inatividade (10 minutos sem uso). Entre de novo para continuar." : undefined);
+  // Controle de ponto: a sessão encerra sozinha depois de 20 min sem uso.
+  const erroAdmin = erro ?? (motivo === "inatividade" ? "Sua sessão foi encerrada por inatividade (20 minutos sem uso). Entre de novo para continuar." : undefined);
 
   // Ranking de honorários do mês (29/08/2026) — pedido do usuário, ver
   // lib/parceiros/ranking-honorarios.ts. RankingHonorarios já não renderiza

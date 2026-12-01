@@ -8,6 +8,7 @@ import { RodapePrivacidade } from "@/components/link-privacidade";
 import { AvisosEquipeToasts } from "@/components/avisos-equipe-toasts";
 import { PontoMonitor } from "@/components/ponto-monitor";
 import { PinObrigatorio } from "@/components/pin-obrigatorio";
+import { AtividadeParaPai } from "@/components/atividade-para-pai";
 import type { StatusPonto } from "@/lib/ponto/servidor";
 import { nivelNaRota, modulosDaRota, type AcessoEfetivo } from "@/lib/acessos";
 
@@ -47,6 +48,7 @@ export function AppShell({ children, acessos, ponto, precisaPin = false }: { chi
   if (semMenu) {
     return (
       <>
+        {embutido && <AtividadeParaPai />}
         <RouteLoadingBar />
         <main className="min-h-screen">{children}</main>
       </>

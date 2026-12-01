@@ -38,7 +38,9 @@ export const DIAS_UTEIS = [1, 2, 3, 4, 5]; // segunda a sexta
 export const INTERVALO_SINAL_S = 60;
 export const INTERVALO_SINAL_BLOQUEADO_S = 15;
 export const LIMITE_SEM_SINAL_S = 180; // sem sinal por mais que isso: o período anterior acabou no último sinal
-export const INATIVIDADE_MIN = 10; // sem mexer: a sessão encerra e o tempo ocioso não conta
+export const INATIVIDADE_MIN = 20; // sem mexer: a sessão encerra e o tempo ocioso não conta (qualquer uso zera a contagem)
+// Tudo que conta como "mexeu no sistema" (ouvido na fase de captura, para não depender de ninguém deixar o evento subir).
+export const EVENTOS_ATIVIDADE: (keyof WindowEventMap)[] = ["mousemove", "mousedown", "mouseup", "click", "pointerdown", "pointermove", "keydown", "keyup", "input", "scroll", "wheel", "touchstart", "touchmove", "touchend", "focusin"];
 export const AVISO_FIM_EXPEDIENTE_MIN = 10;
 export const AVISO_TETO_MIN = 60;
 

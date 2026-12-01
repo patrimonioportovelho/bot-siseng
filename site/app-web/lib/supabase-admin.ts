@@ -396,11 +396,11 @@ export async function subirDocumentoGerado(caminho: string, arquivo: Buffer, con
 // fica um link "parado" esperando expirar sem ninguém perceber.
 const VALIDADE_URL_DOCUMENTO_GERADO_SEGUNDOS = 60 * 60 * 24;
 
-export async function criarUrlAssinadaDocumentoGerado(caminho: string): Promise<string | null> {
+export async function criarUrlAssinadaDocumentoGerado(caminho: string, segundos: number = VALIDADE_URL_DOCUMENTO_GERADO_SEGUNDOS): Promise<string | null> {
   const supabase = supabaseAdmin();
   const { data, error } = await supabase.storage
     .from(BUCKET_DOCUMENTOS_GERADOS)
-    .createSignedUrl(caminho, VALIDADE_URL_DOCUMENTO_GERADO_SEGUNDOS);
+    .createSignedUrl(caminho, segundos);
   if (error || !data) return null;
   return data.signedUrl;
 }

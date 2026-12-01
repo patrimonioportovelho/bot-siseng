@@ -265,6 +265,11 @@ export async function gerarDocumentoAction(
   await requireAdminSession();
   const entidadeTipo = ENTIDADE_POR_DOCUMENTO[tipoDocumento];
 
+  // O contrato de compra e venda agora tem fluxo próprio (PIN, versões, histórico de quem editou).
+  if (tipoDocumento === "contrato_compra_venda") {
+    return { ok: false, erro: "O contrato de compra e venda agora é gerado na própria transação (bloco “Contrato”), com PIN e histórico de quem editou." };
+  }
+
   try {
     const url = await gerarDocumento({ tipoDocumento, entidadeTipo, entidadeId });
     await logAlteracao({

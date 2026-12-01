@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { getAdminSession } from "@/lib/auth";
 import { acessosDaSessao, nivelEmModulos } from "@/lib/acessos";
 import { logoutAction } from "@/app/login/actions";
@@ -34,6 +35,9 @@ export async function Topbar() {
         <span className="text-xs text-gray-700 hidden sm:inline">
           {session?.nome ?? "Não identificado"} {session?.isAdm ? "· ADM" : ""}
         </span>
+        <Link href="/meu-pin" className="text-xs text-gray-400 hover:text-gray-700 whitespace-nowrap">
+          Meu PIN
+        </Link>
         <form action={logoutAction}>
           <BotaoSubmit variante="secundario" carregandoTexto="Saindo..." className="text-xs text-gray-400 hover:text-gray-700">
             Sair

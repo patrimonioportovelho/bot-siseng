@@ -6,6 +6,9 @@ import { getAdminSession } from "@/lib/auth";
 import { TransacaoDetalhe } from "@/components/transacao-detalhe";
 import { GerarBoletosForm } from "@/components/gerar-boletos-form";
 import { MovimentacoesTransacaoLista } from "@/components/movimentacoes-transacao-lista";
+import { ContratoCV } from "@/components/contrato-cv";
+import { carregarContrato } from "@/lib/contratos/servico";
+import { acessosDaSessao, nivelEmModulos } from "@/lib/acessos";
 import { formatDataCalendario, formatMoeda, formatPercentual, formatValorEditavel, statusCancelado } from "@/lib/format";
 import { categoriaHonorarioDoTipo, resumoHonorario } from "@/lib/financeiro/honorario-lancado";
 import { SeloHonorario } from "@/components/selo-honorario";
@@ -378,6 +381,14 @@ export default async function TransacaoDetalhePage({
       )}
 
       <MovimentacoesTransacaoLista movimentacoes={movimentacoesDaTransacao} />
+
+      {transacao.tipo === "Compra e Venda" && (
+        <ContratoCV
+          transacaoId={transacao.id}
+          dados={await carregarContrato(transacao.id)}
+          podeEditar={!!session && nivelEmModulos(acessosDaSessao(session), ["compra_venda"]) === "editar"}
+        />
+      )}
     </div>
   );
 }

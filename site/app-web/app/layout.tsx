@@ -5,6 +5,7 @@ import { CarregandoTelaCheia } from "@/components/carregando-tela-cheia";
 import { getAdminSession } from "@/lib/auth";
 import { acessosDaSessao } from "@/lib/acessos";
 import { pessoaTemPonto } from "@/lib/ponto/regras";
+import { temPin } from "@/lib/pin";
 import { lerStatusPonto } from "@/lib/ponto/servidor";
 import "./globals.css";
 
@@ -40,11 +41,13 @@ export default async function RootLayout({
   const acessos = sessao ? acessosDaSessao(sessao) : null;
   // Controle de ponto: só para quem tem acesso Administrativo/Financeiro/Recrutador (sem ser Diretor).
   const ponto = sessao && pessoaTemPonto(sessao) ? await lerStatusPonto(sessao.parceiroId).catch(() => null) : null;
+  // PIN de 4 dígitos: obrigatório para quem usa o administrativo (o aviso cobre a tela até criar).
+  const precisaPin = sessao ? !(await temPin(sessao.parceiroId).catch(() => true)) : false;
   return (
     <html lang="pt-BR">
       <body>
         <Suspense fallback={<CarregandoTelaCheia />}>
-          <AppShell acessos={acessos} ponto={ponto}>{children}</AppShell>
+          <AppShell acessos={acessos} ponto={ponto} precisaPin={precisaPin}>{children}</AppShell>
         </Suspense>
       </body>
     </html>

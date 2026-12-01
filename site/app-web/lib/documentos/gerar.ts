@@ -1374,3 +1374,17 @@ async function montarDadosMovimentacao(
     data_repasse: dataCurta(m.data_pagamento ?? new Date())
   };
 }
+
+// Contrato de Compra e Venda controlado (lib/contratos): as três etapas separadas, para o fluxo poder retocar o .docx
+// (faixa de minuta, ajustes, linha de verificação) antes de converter para PDF e guardar.
+export async function montarDadosContratoCompraVenda(transacaoId: string): Promise<Record<string, unknown>> {
+  return montarDadosTransacao("contrato_compra_venda", transacaoId);
+}
+
+export async function preencherContratoCompraVenda(dados: Record<string, unknown>): Promise<Buffer> {
+  return preencherTemplate(ARQUIVO_TEMPLATE.contrato_compra_venda, dados);
+}
+
+export async function converterSeConfigurado(docx: Buffer): Promise<{ buffer: Buffer; extensao: "pdf" | "docx" }> {
+  return DOCUMENT_CONVERTER_URL ? converterParaPdf(docx) : { buffer: docx, extensao: "docx" };
+}

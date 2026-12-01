@@ -301,14 +301,14 @@ export async function abrirContrato(ator: Ator, transacaoId: string, pin: string
   return { ok: true, id: c.id };
 }
 
-async function pdfDe(docx: Buffer, idTransacao: string): Promise<Buffer> {
+async function pdfDe(docx: Buffer, rodape: string): Promise<Buffer> {
   try {
     const conv = await converterSeConfigurado(docx);
     if (conv.extensao === "pdf") return conv.buffer;
   } catch {
     // conversor fora do ar: usa o PDF feito pelo próprio sistema
   }
-  return docxParaPdf(docx, `Identificador da compra e venda ${idTransacao}`);
+  return docxParaPdf(docx, rodape);
 }
 
 // PDF de uma versão. Versões criadas antes de existir PDF ganham o arquivo na hora (a partir do .docx guardado).
@@ -319,7 +319,7 @@ async function garantirPdf(contratoId: string, transacaoId: string, v: { numero:
   const docx = await baixarDocumentoGerado(v.arquivo_caminho);
   if (!docx) return null;
   const t = await prisma.transacoes.findUnique({ where: { id: transacaoId }, select: { id_legado: true } });
-  await subirDocumentoGerado(caminho, await pdfDe(docx, t?.id_legado ?? transacaoId), "application/pdf");
+  await subirDocumentoGerado(caminho, await pdfDe(docx, `Identificador da compra e venda ${t?.id_legado ?? transacaoId}`), "application/pdf");
   return caminho;
 }
 
@@ -344,11 +344,9 @@ async function publicar(ator: Ator, pub: Publicacao): Promise<Resp<{ numero: num
   let docx: Buffer;
   let pdf: Buffer;
   try {
-    docx = retocarContrato(pub.docxBase, {
-      faixa: pub.tipo === "minuta" ? `MINUTA — VERSÃO ${numero} — NÃO VÁLIDA PARA ASSINATURA` : undefined,
-      verificacao: `SisEng · Contrato ${idTransacao} · ${pub.tipo === "minuta" ? "minuta" : "versão definitiva"} ${numero} · código de verificação ${codigo}`
-    });
-    pdf = await pdfDe(docx, idTransacao);
+    const verificacao = `SisEng · Contrato ${idTransacao} · ${pub.tipo === "minuta" ? "minuta" : "versão definitiva"} ${numero} · código de verificação ${codigo}`;
+    docx = retocarContrato(pub.docxBase, { faixa: pub.tipo === "minuta" ? `MINUTA — VERSÃO ${numero} — NÃO VÁLIDA PARA ASSINATURA` : undefined, verificacao });
+    pdf = await pdfDe(docx, verificacao);
   } catch (e) {
     return { ok: false, erro: e instanceof Error ? e.message : "Não consegui gerar o documento." };
   }

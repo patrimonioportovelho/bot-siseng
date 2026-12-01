@@ -86,7 +86,8 @@ export function removerRetoques(docx: Buffer): Buffer {
   return zip.generate({ type: "nodebuffer", compression: "DEFLATE" });
 }
 
-// Põe (ou refaz) a faixa de minuta no topo e a linha de verificação no fim.
+// Põe (ou refaz) a faixa de minuta no topo do corpo e a linha de verificação no rodapé de cada página (nunca no corpo,
+// para não aparecer colada nas assinaturas).
 export function retocarContrato(docx: Buffer, opcoes: { faixa?: string; verificacao: string }): Buffer {
   const { zip, xml: original } = abrirCorpo(docx);
   let xml = tirarRetoquesDoXml(original);
@@ -97,13 +98,17 @@ export function retocarContrato(docx: Buffer, opcoes: { faixa?: string; verifica
     const pos = corpo.index + corpo[0].length;
     xml = xml.slice(0, pos) + livre(opcoes.faixa, { negrito: true, cor: "C00000", tamanho: 24 }, 9001) + xml.slice(pos);
   }
-
-  const sect = xml.lastIndexOf("<w:sectPr");
-  const pos = sect >= 0 ? sect : xml.lastIndexOf("</w:body>");
-  if (pos < 0) throw new Error("O modelo do contrato está sem o corpo do documento.");
-  xml = xml.slice(0, pos) + livre(opcoes.verificacao, { cor: "808080", tamanho: 16 }, 9002) + xml.slice(pos);
-
   zip.file("word/document.xml", xml);
+
+  const rodape = zip.file("word/footer1.xml");
+  if (!rodape) throw new Error("O modelo do contrato está sem rodapé para a linha de verificação.");
+  let ftr = tirarRetoquesDoXml(rodape.asText());
+  const fim = ftr.lastIndexOf("</w:ftr>");
+  if (fim < 0) throw new Error("O rodapé do modelo está fora do padrão.");
+  const linha = `<w:p><w:pPr><w:jc w:val="right"/></w:pPr><w:bookmarkStart w:id="9003" w:name="${MARCA}"/><w:bookmarkEnd w:id="9003"/><w:r><w:rPr><w:color w:val="808080"/><w:sz w:val="14"/></w:rPr><w:t xml:space="preserve">${esc(opcoes.verificacao)}</w:t></w:r></w:p>`;
+  ftr = ftr.slice(0, fim) + linha + ftr.slice(fim);
+  zip.file("word/footer1.xml", ftr);
+
   return zip.generate({ type: "nodebuffer", compression: "DEFLATE" });
 }
 

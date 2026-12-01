@@ -1,9 +1,10 @@
 import PizZip from "pizzip";
-import { PDFDocument, StandardFonts, rgb, type PDFFont } from "pdf-lib";
+import { PDFDocument, StandardFonts, clip, endPath, popGraphicsState, pushGraphicsState, rectangle, rgb, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
 
 // PDF do contrato feito direto do .docx (sem programa externo): lê parágrafo por parágrafo — alinhamento, recuo,
 // espaçamento, negrito/itálico/tamanho — e desenha em A4. Não reproduz o papel timbrado (cabeçalho com imagens) do Word;
 // quando houver conversor configurado (DOCUMENT_CONVERTER_URL), o sistema usa o PDF dele no lugar.
+// O cabeçalho (faixa azul com o logo e o texto RE/MAX) é redesenhado a partir das imagens do próprio modelo.
 
 const desesc = (t: string) => t.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
 
@@ -60,6 +61,43 @@ function lerParagrafos(docx: Buffer): ParagrafoPdf[] {
 
 type Palavra = { texto: string; fonte: PDFFont; tam: number; cor: [number, number, number]; largura: number; espaco: boolean };
 
+
+// Cabeçalho do modelo: faixa azul-marinho de ponta a ponta, logo quadrado à esquerda e o texto da marca à direita
+// (imagem recortada). Medidas tiradas do cabeçalho do .docx (EMU -> pontos).
+type ImagensCabecalho = { logo: PDFImage; marca: PDFImage } | null;
+
+async function imagensDoCabecalho(pdf: PDFDocument, docx: Buffer): Promise<ImagensCabecalho> {
+  try {
+    const zip = new PizZip(docx);
+    const cab = zip.file("word/header1.xml")?.asText() ?? "";
+    const rels = zip.file("word/_rels/header1.xml.rels")?.asText() ?? "";
+    if (!cab.includes("000E35")) return null;
+    const alvo = (id: string) => rels.match(new RegExp(`Id="${id}"[^>]*Target="([^"]+)"`))?.[1] ?? rels.match(new RegExp(`Target="([^"]+)"[^>]*Id="${id}"`))?.[1];
+    const ids = [...cab.matchAll(/r:embed="(\w+)"/g)].map((m) => m[1]);
+    const arq = (id?: string) => (id && alvo(id) ? zip.file(`word/${alvo(id)}`)?.asNodeBuffer() : undefined);
+    const a = arq(ids[0]);
+    const b = arq(ids[1]);
+    if (!a || !b) return null;
+    return { logo: await pdf.embedPng(a), marca: await pdf.embedPng(b) };
+  } catch {
+    return null;
+  }
+}
+
+function desenharCabecalho(pagina: PDFPage, imgs: NonNullable<ImagensCabecalho>, alt: number, larg: number) {
+  const topo = alt - 12.8;
+  pagina.drawRectangle({ x: 0, y: topo - 62.9, width: larg, height: 62.9, color: rgb(0, 14 / 255, 53 / 255) });
+  pagina.drawImage(imgs.logo, { x: 0, y: topo - 61.2, width: 61, height: 61 });
+  // texto da marca: a imagem é quadrada e só a faixa do meio aparece (corte de 20% em cima e 21% embaixo)
+  const x = 485.6;
+  const caixaTopo = topo - 5.6;
+  const caixaAlt = 51.6;
+  const cheia = 87.8;
+  pagina.pushOperators(pushGraphicsState(), rectangle(x, caixaTopo - caixaAlt, 87.3, caixaAlt), clip(), endPath());
+  pagina.drawImage(imgs.marca, { x, y: caixaTopo - caixaAlt - 0.21071 * cheia, width: 87.3, height: cheia });
+  pagina.pushOperators(popGraphicsState());
+}
+
 export async function docxParaPdf(docx: Buffer, rodape: string): Promise<Buffer> {
   const pdf = await PDFDocument.create();
   const fontes = {
@@ -74,9 +112,10 @@ export async function docxParaPdf(docx: Buffer, rodape: string): Promise<Buffer>
   const LARG = 595.28;
   const ALT = 841.89;
   const M = 72;
+  const TOPO = 92; // abaixo da faixa do cabeçalho
   const util = LARG - 2 * M;
   let pagina = pdf.addPage([LARG, ALT]);
-  let y = ALT - M;
+  let y = ALT - TOPO;
 
   for (const par of lerParagrafos(docx)) {
     // palavras com seu estilo; \n = quebra forçada; \t = recuo de tabulação
@@ -123,7 +162,7 @@ export async function docxParaPdf(docx: Buffer, rodape: string): Promise<Buffer>
       const altura = tam * 1.15 * par.entrelinha;
       if (y - altura < M * 0.9) {
         pagina = pdf.addPage([LARG, ALT]);
-        y = ALT - M;
+        y = ALT - TOPO;
       }
       y -= altura;
       const recuoPrimeira = idx === 0 ? par.primeira : 0;
@@ -143,7 +182,9 @@ export async function docxParaPdf(docx: Buffer, rodape: string): Promise<Buffer>
   }
 
   const paginas = pdf.getPages();
+  const imgs = await imagensDoCabecalho(pdf, docx);
   paginas.forEach((pg, i) => {
+    if (imgs) desenharCabecalho(pg, imgs, ALT, LARG);
     const texto = limpar(`Página ${i + 1} de ${paginas.length}  ·  ${rodape}`);
     const w = fontes.n.widthOfTextAtSize(texto, 8);
     pg.drawText(texto, { x: (LARG - w) / 2, y: 36, size: 8, font: fontes.n, color: rgb(0.45, 0.45, 0.45) });

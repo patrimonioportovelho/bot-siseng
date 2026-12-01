@@ -12,7 +12,7 @@ export function ServicosLoginPanel({ action, erro, emailInicial }: { action: (fo
       <button
         type="button"
         onClick={() => setAberto(true)}
-        className="text-xs bg-emerald-600 text-white rounded-lg px-3 py-1.5 font-semibold hover:bg-emerald-700 transition-colors whitespace-nowrap"
+        className="text-xs bg-white/10 border border-white/30 text-white rounded-lg px-3 py-1.5 font-semibold hover:bg-white/20 transition-colors whitespace-nowrap"
       >
         Serviços imobiliários
       </button>

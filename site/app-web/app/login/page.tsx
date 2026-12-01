@@ -84,7 +84,7 @@ export default async function LoginPage({
     // Mural público mostra só as 9 mais recentes (3 linhas de 3 no grid
     // lg:grid-cols-3 abaixo) — pedido do usuário pra não virar uma lista
     // infinita na home pública.
-    take: 9
+    take: 12
   });
 
   // Eventos públicos (visibilidade "Publico") já dentro da janela de
@@ -116,7 +116,7 @@ export default async function LoginPage({
     .map((ev) => ({ ev, proxima: proximaOcorrencia(ev.data_inicio, ev.recorrencia, ev.recorrencia_ate, agora) }))
     .filter((x): x is { ev: (typeof eventosBrutos)[number]; proxima: Date } => x.proxima !== null)
     .sort((a, b) => a.proxima.getTime() - b.proxima.getTime())
-    .slice(0, 6);
+    .slice(0, 8);
 
   // Link absoluto (com domínio) pra dar pra compartilhar notícia/edital ou o
   // SAC direto — link relativo não funciona quando compartilhado fora do site
@@ -128,7 +128,7 @@ export default async function LoginPage({
     <div className="min-h-screen bg-appbg">
       {/* Header */}
       <header className="bg-primary">
-        <div className="max-w-5xl mx-auto px-4 py-4 flex items-center justify-between gap-3 flex-wrap">
+        <div className="w-full px-4 md:px-6 py-4 flex items-center justify-between gap-3 flex-wrap">
           <div className="flex items-center gap-2">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/logo-192.png" alt="SisEng" className="h-10 w-10" />
@@ -144,7 +144,7 @@ export default async function LoginPage({
 
       {/* Hero */}
       <section className="bg-primary">
-        <div className="max-w-5xl mx-auto px-4 pb-16 pt-6 text-center">
+        <div className="w-full px-4 md:px-6 pb-16 pt-6 text-center">
           <h1 className="text-white text-3xl md:text-4xl font-extrabold leading-tight max-w-3xl mx-auto">
             O imóvel certo começa com quem entende do assunto.
           </h1>
@@ -169,7 +169,7 @@ export default async function LoginPage({
         </div>
       </section>
 
-      <main className="max-w-5xl mx-auto px-4">
+      <main className="w-full px-4 md:px-6">
         {/* Serviços */}
         <section id="servicos" className="-mt-10 mb-16">
           <div className="grid sm:grid-cols-2 md:grid-cols-4 gap-4">
@@ -193,7 +193,7 @@ export default async function LoginPage({
             </div>
           )}
 
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
             {publicacoes.map((p) => (
               <PublicacaoCard key={p.id} publicacao={p} baseUrl={baseUrl} />
             ))}
@@ -206,7 +206,7 @@ export default async function LoginPage({
             <div className="text-xl font-bold text-gray-800 mb-1">Eventos</div>
             <p className="text-xs text-gray-500 mb-4">Reuniões, treinamentos e outros eventos abertos ao público.</p>
 
-            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
               {eventos.map(({ ev, proxima }) => (
                 <EventoCard
                   key={ev.id}
@@ -258,7 +258,7 @@ export default async function LoginPage({
             )}
 
             <form action={criarMensagemSacAction} className="flex flex-col gap-3">
-              <div className="grid md:grid-cols-2 gap-3">
+              <div className="grid md:grid-cols-2 xl:grid-cols-4 gap-3">
                 <div>
                   <label className="text-xs text-gray-600 block mb-1">Nome</label>
                   <input
@@ -316,7 +316,7 @@ export default async function LoginPage({
       </main>
 
       <footer className="bg-[color:var(--pri-dark)]">
-        <div className="max-w-5xl mx-auto px-4 py-6 text-center text-white/50 text-[11px]">
+        <div className="w-full px-4 md:px-6 py-6 text-center text-white/50 text-[11px]">
           SisEng · Sistema de gestão imobiliária · Porto Velho/RO ·{" "}
           <LinkPrivacidade className="text-white/70 hover:text-white underline" />
         </div>

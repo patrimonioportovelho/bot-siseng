@@ -33,7 +33,7 @@ export function PortalLoginPanel({
       <button
         type="button"
         onClick={() => setAberto(true)}
-        className="text-xs bg-accent text-white rounded-lg px-3 py-1.5 font-semibold hover:opacity-90 transition-opacity whitespace-nowrap"
+        className="text-xs bg-white/10 border border-white/30 text-white rounded-lg px-3 py-1.5 font-semibold hover:bg-white/20 transition-colors whitespace-nowrap"
       >
         Acesso do corretor
       </button>

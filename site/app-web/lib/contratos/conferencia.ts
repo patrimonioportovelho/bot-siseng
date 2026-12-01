@@ -14,7 +14,6 @@ export async function conferirContratoCV(transacaoId: string): Promise<{ itens: 
       tipo: true,
       valor_transacao: true,
       chave: true,
-      data_assinatura: true,
       porc_honorario: true,
       corretor_proprietario_id: true,
       corretor_contraparte_id: true,
@@ -70,7 +69,6 @@ export async function conferirContratoCV(transacaoId: string): Promise<{ itens: 
   if (!t.corretor_proprietario_id && !t.corretor_contraparte_id) aviso("Nenhum corretor foi definido na transação (o bloco de honorários sai sem corretor).");
   if (Number(t.porc_honorario ?? 0) <= 0) aviso("O percentual de honorário está zerado.");
   if (vazio(t.chave)) aviso("Falta informar o momento de entrega das chaves (cláusula 14).");
-  if (!t.data_assinatura) aviso("A data de assinatura ainda não foi informada: o contrato sairá com a data do dia em que for gerado.");
   if (vendedores.length > 1) aviso("Há mais de um vendedor: os dados bancários do contrato usam só o primeiro.");
 
   const erros = itens.filter((i) => i.nivel === "erro").length;

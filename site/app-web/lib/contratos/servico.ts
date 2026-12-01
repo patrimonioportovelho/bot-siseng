@@ -1,22 +1,26 @@
 import { prisma } from "@/lib/prisma";
 import { enviarEmail } from "@/lib/email";
+import { formatMoeda } from "@/lib/format";
 import { montarDadosContratoCompraVenda, preencherContratoCompraVenda, converterSeConfigurado } from "@/lib/documentos/gerar";
-import { criarUrlAssinadaDocumentoGerado, subirDocumentoGerado } from "@/lib/supabase-admin";
+import { baixarDocumentoGerado, criarUrlAssinadaDocumentoGerado, subirDocumentoGerado } from "@/lib/supabase-admin";
 import { numeroWhatsapp } from "@/lib/whatsapp";
 import { verificarPin } from "@/lib/pin";
 import { jsonCanonico, novoEvento, sha256, verificarCadeia, type Ator } from "@/lib/contratos/cadeia";
 import { conferirContratoCV, type ItemConferencia } from "@/lib/contratos/conferencia";
-import { retocarContrato } from "@/lib/contratos/docx";
+import { aplicarEdicao, paragrafosEditaveis, retocarContrato, type ItemEditado } from "@/lib/contratos/docx";
+import { docxParaPdf } from "@/lib/contratos/pdf";
 
 // Fluxo controlado do Contrato de Compra e Venda no administrativo. Toda operação que muda algo exige o PIN de quem
 // age e entra na linha do tempo encadeada. Quem pode agir é decidido nas ações (acesso de edição em Compra e Venda).
+//
+// Cada versão guarda o .docx (que é a base da próxima edição), o PDF, o texto de todos os parágrafos (para comparar
+// versões) e um código de verificação calculado sobre esse texto.
 type Resp<T = object> = ({ ok: true } & T) | { ok: false; erro: string };
-export type { Ator };
+export type { Ator, ItemEditado };
 
-export const MAX_CLAUSULAS = 20;
-export const MAX_TEXTO_CLAUSULA = 1500;
 const VALIDADE_ENVIO_SEG = 60 * 60 * 72;
 const VALIDADE_ABRIR_SEG = 60 * 10;
+const MIME_DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
 const ROTULOS: Record<string, string> = {
   QualificacaoVendedor: "Vendedor(es)",
@@ -57,19 +61,62 @@ export function compararDados(antes: Record<string, unknown> | null, depois: Rec
     .map((k) => ({ campo: ROTULOS[k] ?? k, antes: curto(texto(antes?.[k])), depois: curto(texto(depois[k])) }));
 }
 
-export type Ajustes = { clausulas: string[] };
-
-export function limparAjustes(entrada: unknown): Ajustes {
-  const lista = Array.isArray((entrada as Ajustes | null)?.clausulas) ? (entrada as Ajustes).clausulas : [];
-  return { clausulas: lista.map((c) => (typeof c === "string" ? c.replace(/\s+/g, " ").trim() : "")).filter(Boolean) };
+// Diferença linha a linha entre dois textos (versões do contrato): trechos que mudaram, entraram ou saíram.
+export type Alteracao = { antes: string; depois: string };
+export function compararTextos(antes: string[], depois: string[]): Alteracao[] {
+  const n = antes.length;
+  const m = depois.length;
+  const t = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) t[i][j] = antes[i] === depois[j] ? t[i + 1][j + 1] + 1 : Math.max(t[i + 1][j], t[i][j + 1]);
+  const out: Alteracao[] = [];
+  let i = 0;
+  let j = 0;
+  let tirados: string[] = [];
+  let postos: string[] = [];
+  const fechar = () => {
+    const k = Math.max(tirados.length, postos.length);
+    for (let x = 0; x < k; x++) out.push({ antes: curto(tirados[x] ?? "", 400), depois: curto(postos[x] ?? "", 400) });
+    tirados = [];
+    postos = [];
+  };
+  while (i < n || j < m) {
+    if (i < n && j < m && antes[i] === depois[j]) {
+      fechar();
+      i++;
+      j++;
+    } else if (j < m && (i >= n || t[i][j + 1] >= t[i + 1][j])) postos.push(depois[j++]);
+    else tirados.push(antes[i++]);
+  }
+  fechar();
+  return out;
 }
+
+async function textoDoArquivo(caminho: string): Promise<string[] | null> {
+  const arquivo = await baixarDocumentoGerado(caminho);
+  return arquivo ? paragrafosEditaveis(arquivo).map((p) => p.texto) : null;
+}
+const textoDe = (v: unknown): string[] => (Array.isArray(v) ? v.map((x) => String(x ?? "")) : []);
+const codigoDoTexto = (t: string[]) => (sha256(jsonCanonico(t)).slice(0, 12).toUpperCase().match(/.{4}/g) ?? []).join("-");
+
+export type VersaoTela = {
+  id: string;
+  numero: number;
+  tipo: string;
+  origem: string;
+  por: string | null;
+  em: string;
+  codigo: string | null;
+  temPdf: boolean;
+  alteracoes: Alteracao[] | null;
+};
+
+export type EdicaoCadastro = { quando: string; quem: string | null; o_que: string; detalhes: string[] };
 
 export type ContratoTela = {
   contrato: null | {
     id: string;
     status: string;
     versaoAtual: number;
-    ajustes: Ajustes;
     abertoEm: string;
     abertoPor: string | null;
     definitivoEm: string | null;
@@ -77,13 +124,11 @@ export type ContratoTela = {
     assinadoObs: string | null;
   };
   conferencia: { itens: ItemConferencia[]; erros: number };
-  versoes: { id: string; numero: number; tipo: string; por: string | null; em: string; hashDados: string; sha: string; extensao: string }[];
+  versoes: VersaoTela[];
   eventos: { seq: number; tipo: string; quem: string | null; ts: string; detalhe: Record<string, unknown>; hash: string }[];
   cadeia: { ok: true; eventos: number } | { ok: false; quebraEm: number; motivo: string } | null;
-  mudancas: Mudanca[] | null;
-  ajustesMudaram: boolean;
-  erroDados: string | null;
-  edicoes: { quando: string; quem: string | null; o_que: string }[];
+  // o cadastro (transação, clientes, imóvel) mudou depois da última versão gerada?
+  cadastro: { mudancas: Mudanca[]; erroDados: string | null; edicoes: EdicaoCadastro[] } | null;
   destinatarios: { tipo: "cliente" | "corretor"; id: string; nome: string; papel: string; whatsapp: boolean; email: boolean }[];
   antigos: { id: string; em: string }[];
 };
@@ -124,57 +169,77 @@ async function participantes(transacaoId: string) {
   return { t, pessoas: [...clientes, ...corretores] };
 }
 
+// Campos da transação que mais pesam no contrato: quem mexeu e quando fica explícito.
+const CAMPOS_TRANSACAO: Record<string, { rotulo: string; moeda?: boolean }> = {
+  valor_transacao: { rotulo: "Valor da venda", moeda: true },
+  porc_honorario: { rotulo: "Honorário (%)" },
+  chave: { rotulo: "Entrega das chaves" },
+  data_assinatura: { rotulo: "Data de assinatura" },
+  status: { rotulo: "Status" }
+};
+function valorLog(v: unknown, moeda?: boolean) {
+  if (v === null || v === undefined || v === "") return "(vazio)";
+  if (moeda) return formatMoeda(Number(v));
+  return String(v).slice(0, 80);
+}
+function mudancasDoLog(entidade: string, antes: unknown, depois: unknown): string[] {
+  if (entidade !== "transacoes" || !antes || !depois || typeof antes !== "object" || typeof depois !== "object") return [];
+  const a = antes as Record<string, unknown>;
+  const d = depois as Record<string, unknown>;
+  return Object.entries(CAMPOS_TRANSACAO)
+    .filter(([k]) => jsonCanonico(a[k]) !== jsonCanonico(d[k]))
+    .map(([k, c]) => `${c.rotulo}: ${valorLog(a[k], c.moeda)} → ${valorLog(d[k], c.moeda)}`);
+}
+
 // Tudo que a tela do bloco "Contrato" precisa.
 export async function carregarContrato(transacaoId: string): Promise<ContratoTela> {
   const [conferencia, c, partes, antigos] = await Promise.all([
     conferirContratoCV(transacaoId),
     prisma.contratos_cv.findUnique({ where: { transacao_id: transacaoId } }),
     participantes(transacaoId),
-    prisma.documentos_gerados.findMany({ where: { entidade_tipo: "transacao", entidade_id: transacaoId, tipo_documento: "contrato_compra_venda", status: "Sucesso" }, orderBy: { gerado_em: "desc" }, select: { id: true, gerado_em: true } })
+    prisma.documentos_gerados.findMany({ where: { entidade_tipo: "transacao", entidade_id: transacaoId, tipo_documento: "contrato_compra_venda", status: "Sucesso", NOT: { arquivo_caminho: { startsWith: "contratos-cv/" } } }, orderBy: { gerado_em: "desc" }, select: { id: true, gerado_em: true } })
   ]);
   const destinatarios = (partes?.pessoas ?? []).map((p) => ({ tipo: p.tipo, id: p.id, nome: p.nome, papel: p.papel, whatsapp: !!numeroWhatsapp((p.telefone ?? "").replace(/\D/g, "")), email: !!p.email?.includes("@") }));
-  const base: ContratoTela = {
-    contrato: null,
-    conferencia,
-    versoes: [],
-    eventos: [],
-    cadeia: null,
-    mudancas: null,
-    ajustesMudaram: false,
-    erroDados: null,
-    edicoes: [],
-    destinatarios,
-    antigos: antigos.map((a) => ({ id: a.id, em: a.gerado_em.toISOString() }))
-  };
+  const base: ContratoTela = { contrato: null, conferencia, versoes: [], eventos: [], cadeia: null, cadastro: null, destinatarios, antigos: antigos.map((a) => ({ id: a.id, em: a.gerado_em.toISOString() })) };
   if (!c) return base;
 
   const [versoes, eventos, cadeia] = await Promise.all([
-    prisma.contratos_cv_versoes.findMany({ where: { contrato_id: c.id }, orderBy: { numero: "desc" }, select: { id: true, numero: true, tipo: true, criado_por_nome: true, criado_em: true, hash_dados: true, arquivo_sha256: true, extensao: true } }),
+    prisma.contratos_cv_versoes.findMany({ where: { contrato_id: c.id }, orderBy: { numero: "desc" }, select: { id: true, numero: true, tipo: true, origem: true, criado_por_nome: true, criado_em: true, codigo: true, arquivo_caminho: true, texto: true, dados: true } }),
     prisma.contratos_cv_eventos.findMany({ where: { contrato_id: c.id }, orderBy: { seq: "desc" }, take: 60 }),
     verificarCadeia(c.id)
   ]);
   const nomes = await nomesDe([c.aberto_por]);
-  const ajustes = limparAjustes(c.ajustes);
-  const ultima = versoes[0] ? await prisma.contratos_cv_versoes.findUnique({ where: { id: versoes[0].id }, select: { dados: true, ajustes: true, criado_em: true } }) : null;
+  const ultima = versoes[0];
 
-  // O que mudou nos dados do contrato desde a última versão gerada, e quem mexeu nos cadastros nesse intervalo.
-  let mudancas: Mudanca[] | null = null;
-  let erroDados: string | null = null;
-  try {
-    const atuais = await montarDadosContratoCompraVenda(transacaoId);
-    mudancas = ultima ? compararDados(ultima.dados as Record<string, unknown>, atuais) : null;
-  } catch (e) {
-    erroDados = e instanceof Error ? e.message : String(e);
-  }
-  const ajustesMudaram = !!ultima && jsonCanonico(limparAjustes(ultima.ajustes)) !== jsonCanonico(ajustes);
-
-  let edicoes: ContratoTela["edicoes"] = [];
-  if (ultima && partes) {
-    const ids = [transacaoId, ...(partes.t.imovel_id ? [partes.t.imovel_id] : []), ...partes.pessoas.filter((p) => p.tipo === "cliente").map((p) => p.id)];
-    const logs = await prisma.logs_alteracao.findMany({ where: { entidade_id: { in: ids }, criado_em: { gt: ultima.criado_em }, NOT: { acao: { startsWith: "contrato_cv_" } } }, orderBy: { criado_em: "desc" }, take: 15, select: { criado_em: true, parceiro_id: true, entidade_tipo: true, acao: true } });
-    const quem = await nomesDe(logs.map((l) => l.parceiro_id));
-    const rot: Record<string, string> = { transacoes: "transação", clientes: "cadastro de cliente", imoveis: "cadastro do imóvel" };
-    edicoes = logs.map((l) => ({ quando: l.criado_em.toISOString(), quem: l.parceiro_id ? (quem.get(l.parceiro_id) ?? null) : null, o_que: `${l.acao.replace(/_/g, " ")} (${rot[l.entidade_tipo] ?? l.entidade_tipo})` }));
+  // O cadastro mudou desde a última versão? O quê, quem mexeu e quando.
+  let cadastro: ContratoTela["cadastro"] = null;
+  if (ultima) {
+    let mudancas: Mudanca[] = [];
+    let erroDados: string | null = null;
+    try {
+      mudancas = compararDados(ultima.dados as Record<string, unknown>, await montarDadosContratoCompraVenda(transacaoId));
+    } catch (e) {
+      erroDados = e instanceof Error ? e.message : String(e);
+    }
+    let edicoes: EdicaoCadastro[] = [];
+    if (partes) {
+      const ids = [transacaoId, ...(partes.t.imovel_id ? [partes.t.imovel_id] : []), ...partes.pessoas.filter((p) => p.tipo === "cliente").map((p) => p.id)];
+      const logs = await prisma.logs_alteracao.findMany({
+        where: { entidade_id: { in: ids }, criado_em: { gt: ultima.criado_em }, NOT: { acao: { startsWith: "contrato_cv_" } } },
+        orderBy: { criado_em: "desc" },
+        take: 20,
+        select: { criado_em: true, parceiro_id: true, entidade_tipo: true, acao: true, dados_antes: true, dados_depois: true }
+      });
+      const quem = await nomesDe(logs.map((l) => l.parceiro_id));
+      const rot: Record<string, string> = { transacoes: "transação", clientes: "cadastro de cliente", imoveis: "cadastro do imóvel" };
+      edicoes = logs.map((l) => ({
+        quando: l.criado_em.toISOString(),
+        quem: l.parceiro_id ? (quem.get(l.parceiro_id) ?? null) : null,
+        o_que: `${l.acao.replace(/_/g, " ")} (${rot[l.entidade_tipo] ?? l.entidade_tipo})`,
+        detalhes: mudancasDoLog(l.entidade_tipo, l.dados_antes, l.dados_depois)
+      }));
+    }
+    cadastro = { mudancas, erroDados, edicoes };
   }
 
   return {
@@ -183,20 +248,32 @@ export async function carregarContrato(transacaoId: string): Promise<ContratoTel
       id: c.id,
       status: c.status,
       versaoAtual: c.versao_atual,
-      ajustes,
       abertoEm: c.aberto_em.toISOString(),
       abertoPor: c.aberto_por ? (nomes.get(c.aberto_por) ?? null) : null,
       definitivoEm: c.definitivo_em?.toISOString() ?? null,
       assinadoEm: c.assinado_em ? c.assinado_em.toISOString().slice(0, 10) : null,
       assinadoObs: c.assinado_obs
     },
-    versoes: versoes.map((v) => ({ id: v.id, numero: v.numero, tipo: v.tipo, por: v.criado_por_nome, em: v.criado_em.toISOString(), hashDados: v.hash_dados, sha: v.arquivo_sha256, extensao: v.extensao })),
+    versoes: await Promise.all(versoes.map(async (v, k) => {
+      const anterior = versoes[k + 1];
+      // versões feitas antes de guardar o texto: lê do arquivo, só quando precisa comparar
+      const meu = v.texto ? textoDe(v.texto) : anterior ? await textoDoArquivo(v.arquivo_caminho) : null;
+      const dele = anterior ? (anterior.texto ? textoDe(anterior.texto) : await textoDoArquivo(anterior.arquivo_caminho)) : null;
+      return {
+        id: v.id,
+        numero: v.numero,
+        tipo: v.tipo,
+        origem: v.origem,
+        por: v.criado_por_nome,
+        em: v.criado_em.toISOString(),
+        codigo: v.codigo,
+        temPdf: true,
+        alteracoes: meu && dele ? compararTextos(dele, meu).slice(0, 60) : null
+      };
+    })),
     eventos: eventos.map((e) => ({ seq: e.seq, tipo: e.tipo, quem: e.ator_nome, ts: e.ts, detalhe: e.detalhe as Record<string, unknown>, hash: e.hash })),
     cadeia,
-    mudancas,
-    ajustesMudaram,
-    erroDados,
-    edicoes
+    cadastro
   };
 }
 
@@ -208,9 +285,7 @@ async function comPin(ator: Ator, pin: string): Promise<Resp> {
   return r.ok ? { ok: true } : { ok: false, erro: r.erro };
 }
 
-async function doProcesso(contratoId: string) {
-  return prisma.contratos_cv.findUnique({ where: { id: contratoId } });
-}
+const doProcesso = (contratoId: string) => prisma.contratos_cv.findUnique({ where: { id: contratoId } });
 
 export async function abrirContrato(ator: Ator, transacaoId: string, pin: string): Promise<Resp<{ id: string }>> {
   const p = await comPin(ator, pin);
@@ -226,114 +301,212 @@ export async function abrirContrato(ator: Ator, transacaoId: string, pin: string
   return { ok: true, id: c.id };
 }
 
-export async function salvarAjustes(ator: Ator, contratoId: string, clausulas: string[], pin: string): Promise<Resp> {
+async function pdfDe(docx: Buffer, idTransacao: string): Promise<Buffer> {
+  try {
+    const conv = await converterSeConfigurado(docx);
+    if (conv.extensao === "pdf") return conv.buffer;
+  } catch {
+    // conversor fora do ar: usa o PDF feito pelo próprio sistema
+  }
+  return docxParaPdf(docx, `Identificador da compra e venda ${idTransacao}`);
+}
+
+// PDF de uma versão. Versões criadas antes de existir PDF ganham o arquivo na hora (a partir do .docx guardado).
+async function garantirPdf(contratoId: string, transacaoId: string, v: { numero: number; tipo: string; arquivo_caminho: string; pdf_caminho: string | null }): Promise<string | null> {
+  if (v.pdf_caminho) return v.pdf_caminho;
+  const caminho = `contratos-cv/${contratoId}/v${v.numero}-${v.tipo}.pdf`;
+  if (await baixarDocumentoGerado(caminho)) return caminho;
+  const docx = await baixarDocumentoGerado(v.arquivo_caminho);
+  if (!docx) return null;
+  const t = await prisma.transacoes.findUnique({ where: { id: transacaoId }, select: { id_legado: true } });
+  await subirDocumentoGerado(caminho, await pdfDe(docx, t?.id_legado ?? transacaoId), "application/pdf");
+  return caminho;
+}
+
+type Publicacao = {
+  contrato: { id: string; transacao_id: string; versao_atual: number };
+  tipo: "minuta" | "definitivo";
+  origem: "cadastro" | "edicao" | "definitivo";
+  docxBase: Buffer;
+  dados: Record<string, unknown>;
+  hashDados: string;
+  evento: Record<string, unknown>;
+};
+
+// Cria a versão: refaz faixa de minuta e linha de verificação, gera o PDF, guarda os arquivos e registra tudo
+// (versão + evento) numa única transação do banco.
+async function publicar(ator: Ator, pub: Publicacao): Promise<Resp<{ numero: number }>> {
+  const t = await prisma.transacoes.findUnique({ where: { id: pub.contrato.transacao_id }, select: { id_legado: true } });
+  const idTransacao = t?.id_legado ?? pub.contrato.transacao_id;
+  const numero = pub.contrato.versao_atual + 1;
+  const textoFinal = paragrafosEditaveis(pub.docxBase).map((p) => p.texto);
+  const codigo = codigoDoTexto(textoFinal);
+  let docx: Buffer;
+  let pdf: Buffer;
+  try {
+    docx = retocarContrato(pub.docxBase, {
+      faixa: pub.tipo === "minuta" ? `MINUTA — VERSÃO ${numero} — NÃO VÁLIDA PARA ASSINATURA` : undefined,
+      verificacao: `SisEng · Contrato ${idTransacao} · ${pub.tipo === "minuta" ? "minuta" : "versão definitiva"} ${numero} · código de verificação ${codigo}`
+    });
+    pdf = await pdfDe(docx, idTransacao);
+  } catch (e) {
+    return { ok: false, erro: e instanceof Error ? e.message : "Não consegui gerar o documento." };
+  }
+  const caminhoDocx = `contratos-cv/${pub.contrato.id}/v${numero}-${pub.tipo}.docx`;
+  const caminhoPdf = `contratos-cv/${pub.contrato.id}/v${numero}-${pub.tipo}.pdf`;
+  await subirDocumentoGerado(caminhoDocx, docx, MIME_DOCX);
+  await subirDocumentoGerado(caminhoPdf, pdf, "application/pdf");
+  const shaDocx = sha256(docx);
+  const shaPdf = sha256(pdf);
+  await prisma.$transaction(async (tx) => {
+    await tx.contratos_cv_versoes.create({
+      data: {
+        contrato_id: pub.contrato.id,
+        numero,
+        tipo: pub.tipo,
+        origem: pub.origem,
+        criado_por: ator.parceiroId,
+        criado_por_nome: ator.nome,
+        dados: pub.dados as object,
+        ajustes: { clausulas: [] },
+        hash_dados: pub.hashDados,
+        arquivo_caminho: caminhoDocx,
+        arquivo_sha256: shaDocx,
+        extensao: "docx",
+        texto: textoFinal,
+        pdf_caminho: caminhoPdf,
+        pdf_sha256: shaPdf,
+        codigo
+      }
+    });
+    await tx.contratos_cv.update({
+      where: { id: pub.contrato.id },
+      data: { versao_atual: numero, updated_at: new Date(), ...(pub.tipo === "definitivo" ? { status: "definitivo", definitivo_em: new Date(), definitivo_por: ator.parceiroId } : {}) }
+    });
+    await novoEvento(tx, pub.contrato.id, ator, pub.tipo === "definitivo" ? "definitivo_gerado" : pub.origem === "edicao" ? "minuta_editada" : "minuta_gerada", {
+      versao: numero,
+      codigo,
+      hash_texto: sha256(jsonCanonico(textoFinal)),
+      arquivo_sha256: shaDocx,
+      pdf_sha256: shaPdf,
+      ...pub.evento
+    });
+  });
+  if (pub.tipo === "definitivo") {
+    // também aparece na lista de documentos gerados da transação, como os contratos de antes
+    await prisma.documentos_gerados.create({ data: { entidade_tipo: "transacao", entidade_id: pub.contrato.transacao_id, tipo_documento: "contrato_compra_venda", arquivo_caminho: caminhoPdf, status: "Sucesso" } }).catch(() => undefined);
+  }
+  return { ok: true, numero };
+}
+
+async function ultimaVersao(contratoId: string) {
+  return prisma.contratos_cv_versoes.findFirst({ where: { contrato_id: contratoId }, orderBy: { numero: "desc" } });
+}
+
+// Gera (ou refaz) a minuta a partir do cadastro. Refazer descarta o texto editado à mão — por isso só é aceito se o
+// cadastro mudou, e a tela avisa antes.
+export async function gerarMinutaDoCadastro(ator: Ator, contratoId: string, pin: string): Promise<Resp<{ numero: number }>> {
   const p = await comPin(ator, pin);
   if (!p.ok) return p;
-  const c = await doProcesso(contratoId);
-  if (!c) return { ok: false, erro: "Contrato não encontrado." };
-  if (c.status !== "em_edicao") return { ok: false, erro: "O contrato não está em edição. Reabra para ajustar." };
-  if (clausulas.length > MAX_CLAUSULAS) return { ok: false, erro: `No máximo ${MAX_CLAUSULAS} cláusulas adicionais.` };
-  if (clausulas.some((x) => x.length > MAX_TEXTO_CLAUSULA)) return { ok: false, erro: `Cada cláusula pode ter até ${MAX_TEXTO_CLAUSULA} caracteres.` };
-  const antes = limparAjustes(c.ajustes);
-  const depois = limparAjustes({ clausulas });
-  if (jsonCanonico(antes) === jsonCanonico(depois)) return { ok: false, erro: "Nada mudou nos ajustes." };
-  await prisma.$transaction(async (tx) => {
-    await tx.contratos_cv.update({ where: { id: c.id }, data: { ajustes: depois as object, updated_at: new Date() } });
-    await novoEvento(tx, c.id, ator, "ajustes_editados", { antes: antes.clausulas, depois: depois.clausulas });
-  });
-  return { ok: true };
-}
-
-type DadosVersao = { dados: Record<string, unknown>; hashDados: string; codigo: string };
-
-async function gerarArquivo(c: { id: string; transacao_id: string; ajustes: unknown }, tipo: "minuta" | "definitivo", numero: number, idTransacao: string): Promise<DadosVersao & { buffer: Buffer; extensao: string; sha: string }> {
-  const dados = await montarDadosContratoCompraVenda(c.transacao_id);
-  const ajustes = limparAjustes(c.ajustes);
-  const hashDados = sha256(jsonCanonico({ dados, ajustes }));
-  const codigo = (hashDados.slice(0, 12).toUpperCase().match(/.{4}/g) ?? []).join("-");
-  const base = await preencherContratoCompraVenda(dados);
-  const docx = retocarContrato(base, {
-    faixa: tipo === "minuta" ? `MINUTA — VERSÃO ${numero} — NÃO VÁLIDA PARA ASSINATURA` : undefined,
-    clausulasAdicionais: ajustes.clausulas,
-    verificacao: `SisEng · Contrato ${idTransacao} · ${tipo === "minuta" ? "minuta" : "versão definitiva"} ${numero} · código de verificação ${codigo}`
-  });
-  const final = await converterSeConfigurado(docx);
-  return { dados, hashDados, codigo, buffer: final.buffer, extensao: final.extensao, sha: sha256(final.buffer) };
-}
-
-async function criarVersao(ator: Ator, contratoId: string, tipo: "minuta" | "definitivo"): Promise<Resp<{ numero: number; mudancas: number }>> {
   const c = await doProcesso(contratoId);
   if (!c) return { ok: false, erro: "Contrato não encontrado." };
   if (c.status !== "em_edicao") return { ok: false, erro: "O contrato não está em edição." };
   const conf = await conferirContratoCV(c.transacao_id);
   if (conf.erros > 0) return { ok: false, erro: `Corrija antes de gerar: ${conf.itens.filter((i) => i.nivel === "erro").map((i) => i.texto).join(" ")}` };
-  const t = await prisma.transacoes.findUnique({ where: { id: c.transacao_id }, select: { id_legado: true } });
-  const idTransacao = t?.id_legado ?? c.transacao_id;
-  const numero = c.versao_atual + 1;
-  const anterior = c.versao_atual > 0 ? await prisma.contratos_cv_versoes.findFirst({ where: { contrato_id: c.id, numero: c.versao_atual }, select: { dados: true, ajustes: true, hash_dados: true, tipo: true } }) : null;
-
-  let g;
+  const anterior = await ultimaVersao(c.id);
+  let dados: Record<string, unknown>;
+  let base: Buffer;
   try {
-    g = await gerarArquivo(c, tipo, numero, idTransacao);
+    dados = await montarDadosContratoCompraVenda(c.transacao_id);
+    base = await preencherContratoCompraVenda(dados);
   } catch (e) {
-    return { ok: false, erro: e instanceof Error ? e.message : "Não consegui gerar o documento." };
+    return { ok: false, erro: e instanceof Error ? e.message : "Não consegui montar o contrato." };
   }
-  if (tipo === "minuta" && anterior?.tipo === "minuta" && anterior.hash_dados === g.hashDados) return { ok: false, erro: `Nada mudou desde a minuta ${c.versao_atual}: não há o que gerar.` };
-
-  const caminho = `contratos-cv/${c.id}/v${numero}-${tipo}.${g.extensao}`;
-  await subirDocumentoGerado(caminho, g.buffer, g.extensao === "pdf" ? "application/pdf" : "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
-  const mudancas = anterior ? compararDados(anterior.dados as Record<string, unknown>, g.dados) : [];
-  const camposAlterados = mudancas.map((m) => m.campo);
-  if (anterior && jsonCanonico(limparAjustes(anterior.ajustes)) !== jsonCanonico(limparAjustes(c.ajustes))) camposAlterados.push("Cláusulas adicionais");
-  await prisma.$transaction(async (tx) => {
-    await tx.contratos_cv_versoes.create({ data: { contrato_id: c.id, numero, tipo, criado_por: ator.parceiroId, criado_por_nome: ator.nome, dados: g.dados as object, ajustes: limparAjustes(c.ajustes) as object, hash_dados: g.hashDados, arquivo_caminho: caminho, arquivo_sha256: g.sha, extensao: g.extensao } });
-    await tx.contratos_cv.update({
-      where: { id: c.id },
-      data: { versao_atual: numero, updated_at: new Date(), ...(tipo === "definitivo" ? { status: "definitivo", definitivo_em: new Date(), definitivo_por: ator.parceiroId } : {}) }
-    });
-    await novoEvento(tx, c.id, ator, tipo === "minuta" ? "minuta_gerada" : "definitivo_gerado", {
-      versao: numero,
-      codigo: g.codigo,
-      hash_dados: g.hashDados,
-      arquivo_sha256: g.sha,
-      campos_alterados: camposAlterados
-    });
+  if (anterior && jsonCanonico(anterior.dados) === jsonCanonico(dados)) return { ok: false, erro: `O cadastro não mudou desde a versão ${anterior.numero}. Para ajustar o texto, use “Editar texto”.` };
+  const campos = compararDados((anterior?.dados as Record<string, unknown> | undefined) ?? null, dados).map((m) => m.campo);
+  return publicar(ator, {
+    contrato: c,
+    tipo: "minuta",
+    origem: "cadastro",
+    docxBase: base,
+    dados,
+    hashDados: sha256(jsonCanonico(dados)),
+    evento: { origem: "cadastro", ...(anterior ? { campos_alterados: campos, descartou_edicoes: anterior.origem === "edicao" } : {}) }
   });
-  if (tipo === "definitivo") {
-    // também aparece na lista de documentos gerados da transação, como os contratos de antes
-    await prisma.documentos_gerados.create({ data: { entidade_tipo: "transacao", entidade_id: c.transacao_id, tipo_documento: "contrato_compra_venda", arquivo_caminho: caminho, status: "Sucesso" } }).catch(() => undefined);
-  }
-  return { ok: true, numero, mudancas: camposAlterados.length };
 }
 
-export async function gerarMinuta(ator: Ator, contratoId: string, pin: string): Promise<Resp<{ numero: number; mudancas: number }>> {
-  const p = await comPin(ator, pin);
-  if (!p.ok) return p;
-  return criarVersao(ator, contratoId, "minuta");
+// Texto de uma versão, para o editor (parágrafo por parágrafo).
+export async function lerTexto(contratoId: string, versaoId: string): Promise<Resp<{ numero: number; paragrafos: { texto: string; fixo: boolean }[] }>> {
+  const v = await prisma.contratos_cv_versoes.findFirst({ where: { id: versaoId, contrato_id: contratoId }, select: { numero: true, arquivo_caminho: true } });
+  if (!v) return { ok: false, erro: "Versão não encontrada." };
+  const arquivo = await baixarDocumentoGerado(v.arquivo_caminho);
+  if (!arquivo) return { ok: false, erro: "Não consegui abrir o arquivo desta versão agora." };
+  return { ok: true, numero: v.numero, paragrafos: paragrafosEditaveis(arquivo) };
 }
 
-export async function gerarDefinitivo(ator: Ator, contratoId: string, pin: string): Promise<Resp<{ numero: number; mudancas: number }>> {
+// Salva o texto editado como uma nova minuta (a anterior continua guardada). Só a versão mais recente pode ser editada.
+export async function salvarEdicao(ator: Ator, contratoId: string, baseNumero: number, itens: ItemEditado[], pin: string): Promise<Resp<{ numero: number; alterados: number; incluidos: number; removidos: number }>> {
   const p = await comPin(ator, pin);
   if (!p.ok) return p;
   const c = await doProcesso(contratoId);
   if (!c) return { ok: false, erro: "Contrato não encontrado." };
-  if (!(await prisma.contratos_cv_versoes.findFirst({ where: { contrato_id: c.id, tipo: "minuta" }, select: { id: true } }))) return { ok: false, erro: "Gere e revise ao menos uma minuta antes do contrato definitivo." };
-  return criarVersao(ator, contratoId, "definitivo");
+  if (c.status !== "em_edicao") return { ok: false, erro: "O contrato não está em edição. Reabra para editar." };
+  if (c.versao_atual !== baseNumero) return { ok: false, erro: "Outra pessoa gerou uma versão nova enquanto você editava. Feche o editor e abra de novo." };
+  const base = await ultimaVersao(c.id);
+  if (!base) return { ok: false, erro: "Gere a minuta antes de editar." };
+  const arquivo = await baixarDocumentoGerado(base.arquivo_caminho);
+  if (!arquivo) return { ok: false, erro: "Não consegui abrir o arquivo da versão atual." };
+  let r;
+  try {
+    r = aplicarEdicao(arquivo, itens);
+  } catch (e) {
+    return { ok: false, erro: e instanceof Error ? e.message : "Não consegui aplicar a edição." };
+  }
+  if (r.resumo.alterados + r.resumo.incluidos + r.resumo.removidos === 0) return { ok: false, erro: "Nada mudou no texto." };
+  const pub = await publicar(ator, {
+    contrato: c,
+    tipo: "minuta",
+    origem: "edicao",
+    docxBase: r.docx,
+    dados: base.dados as Record<string, unknown>,
+    hashDados: base.hash_dados,
+    evento: { origem: "edicao", base: base.numero, alterados: r.resumo.alterados, incluidos: r.resumo.incluidos, removidos: r.resumo.removidos }
+  });
+  return pub.ok ? { ...pub, ...r.resumo } : pub;
 }
 
-// Link para a equipe abrir uma versão (curto) — fica registrado.
-export async function abrirVersao(ator: Ator, contratoId: string, versaoId: string): Promise<Resp<{ url: string }>> {
-  const v = await prisma.contratos_cv_versoes.findFirst({ where: { id: versaoId, contrato_id: contratoId }, select: { numero: true, arquivo_caminho: true } });
+export async function gerarDefinitivo(ator: Ator, contratoId: string, pin: string): Promise<Resp<{ numero: number }>> {
+  const p = await comPin(ator, pin);
+  if (!p.ok) return p;
+  const c = await doProcesso(contratoId);
+  if (!c) return { ok: false, erro: "Contrato não encontrado." };
+  if (c.status !== "em_edicao") return { ok: false, erro: "O contrato não está em edição." };
+  const ultima = await ultimaVersao(c.id);
+  if (!ultima || !(await prisma.contratos_cv_versoes.findFirst({ where: { contrato_id: c.id, tipo: "minuta" }, select: { id: true } }))) return { ok: false, erro: "Gere e revise ao menos uma minuta antes do contrato definitivo." };
+  const conf = await conferirContratoCV(c.transacao_id);
+  if (conf.erros > 0) return { ok: false, erro: `Corrija antes de gerar: ${conf.itens.filter((i) => i.nivel === "erro").map((i) => i.texto).join(" ")}` };
+  const arquivo = await baixarDocumentoGerado(ultima.arquivo_caminho);
+  if (!arquivo) return { ok: false, erro: "Não consegui abrir o arquivo da versão atual." };
+  return publicar(ator, { contrato: c, tipo: "definitivo", origem: "definitivo", docxBase: arquivo, dados: ultima.dados as Record<string, unknown>, hashDados: ultima.hash_dados, evento: { origem: "definitivo", base: ultima.numero } });
+}
+
+// Link curto para a equipe abrir uma versão em Word ou PDF — a abertura fica registrada.
+export async function abrirVersao(ator: Ator, contratoId: string, versaoId: string, formato: "docx" | "pdf"): Promise<Resp<{ url: string }>> {
+  const v = await prisma.contratos_cv_versoes.findFirst({ where: { id: versaoId, contrato_id: contratoId }, select: { numero: true, tipo: true, arquivo_caminho: true, pdf_caminho: true } });
   if (!v) return { ok: false, erro: "Versão não encontrada." };
-  const url = await criarUrlAssinadaDocumentoGerado(v.arquivo_caminho, VALIDADE_ABRIR_SEG);
+  const contrato = await doProcesso(contratoId);
+  const caminho = formato === "pdf" ? await garantirPdf(contratoId, contrato?.transacao_id ?? "", v) : v.arquivo_caminho;
+  if (!caminho) return { ok: false, erro: "Não consegui preparar o PDF desta versão." };
+  const url = await criarUrlAssinadaDocumentoGerado(caminho, VALIDADE_ABRIR_SEG);
   if (!url) return { ok: false, erro: "Não consegui abrir o arquivo agora." };
-  await novoEvento(prisma, contratoId, ator, "versao_aberta", { versao: v.numero });
+  await novoEvento(prisma, contratoId, ator, "versao_aberta", { versao: v.numero, formato });
   return { ok: true, url };
 }
 
 export type DadosEnvio = { whatsappUrl: string | null; mensagem: string; email?: boolean };
 
-// Envio da versão mais recente a um cliente ou corretor da transação, por WhatsApp (devolve o link pronto) ou e-mail.
+// Envio da versão mais recente (sempre em PDF) a um cliente ou corretor da transação, por WhatsApp (devolve o link
+// pronto) ou e-mail.
 export async function enviarVersao(
   ator: Ator,
   contratoId: string,
@@ -345,37 +518,39 @@ export async function enviarVersao(
   const c = await doProcesso(contratoId);
   if (!c) return { ok: false, erro: "Contrato não encontrado." };
   if (c.status === "cancelado") return { ok: false, erro: "Contrato cancelado: não dá para enviar." };
-  const v = await prisma.contratos_cv_versoes.findFirst({ where: { id: d.versaoId, contrato_id: c.id }, select: { id: true, numero: true, tipo: true, arquivo_caminho: true, extensao: true } });
+  const v = await prisma.contratos_cv_versoes.findFirst({ where: { id: d.versaoId, contrato_id: c.id }, select: { id: true, numero: true, tipo: true, arquivo_caminho: true, pdf_caminho: true } });
   if (!v) return { ok: false, erro: "Versão não encontrada." };
   if (v.numero !== c.versao_atual) return { ok: false, erro: "Só a versão mais recente pode ser enviada. Atualize a página." };
+  const caminhoPdf = await garantirPdf(c.id, c.transacao_id, v);
+  if (!caminhoPdf) return { ok: false, erro: "Não consegui preparar o PDF desta versão." };
 
   const partes = await participantes(c.transacao_id);
   const destino = partes?.pessoas.find((x) => x.tipo === d.tipo && x.id === d.id);
   if (!partes || !destino) return { ok: false, erro: "Esse destinatário não faz parte desta transação." };
 
-  const url = await criarUrlAssinadaDocumentoGerado(v.arquivo_caminho, VALIDADE_ENVIO_SEG);
+  const url = await criarUrlAssinadaDocumentoGerado(caminhoPdf, VALIDADE_ENVIO_SEG);
   if (!url) return { ok: false, erro: "Não consegui gerar o link do documento agora." };
   const primeiro = destino.nome.split(" ")[0];
   const quem = ator.nome.split(" ")[0];
   const endereco = partes.t.imoveis?.endereco ?? "o imóvel";
-  const oque = v.tipo === "minuta" ? `a *minuta* do contrato de compra e venda (versão ${v.numero})` : "o *contrato de compra e venda* para assinatura";
+  const oque = v.tipo === "minuta" ? `a *minuta* do contrato de compra e venda (versão ${v.numero}, em PDF)` : "o *contrato de compra e venda* para assinatura (em PDF)";
   const mensagem = `Olá, ${primeiro}! Aqui é ${quem}, da RE/MAX Engimob. Segue ${oque} do imóvel ${endereco}. Link para ler (vale por 72 horas): ${url}${v.tipo === "minuta" ? "\n\nÉ uma minuta, ainda sujeita a ajustes. Qualquer ponto que queira alterar, é só me avisar." : ""}`;
 
   if (d.canal === "whatsapp") {
     const numero = numeroWhatsapp((destino.telefone ?? "").replace(/\D/g, ""));
     if (!numero) return { ok: false, erro: `${destino.nome} não tem telefone válido cadastrado.` };
-    await novoEvento(prisma, c.id, ator, "versao_enviada", { versao: v.numero, canal: "whatsapp", para: destino.nome, papel: destino.papel });
-    return { ok: true, whatsappUrl: `https://wa.me/${numero}?text=${encodeURIComponent(mensagem.replace(/\*/g, "*"))}`, mensagem };
+    await novoEvento(prisma, c.id, ator, "versao_enviada", { versao: v.numero, canal: "whatsapp", formato: "pdf", para: destino.nome, papel: destino.papel });
+    return { ok: true, whatsappUrl: `https://wa.me/${numero}?text=${encodeURIComponent(mensagem)}`, mensagem };
   }
 
   if (!destino.email?.includes("@")) return { ok: false, erro: `${destino.nome} não tem e-mail cadastrado.` };
   const html = `<div style="font-family: sans-serif; font-size: 14px; color: #1f2937; max-width: 560px;">
     <p>Olá, ${primeiro}!</p>
-    <p>Segue ${v.tipo === "minuta" ? `a <strong>minuta</strong> do contrato de compra e venda (versão ${v.numero})` : "o <strong>contrato de compra e venda</strong> para assinatura"} do imóvel ${endereco}.</p>
-    <p><a href="${url}" style="display:inline-block;background:#1d1d6b;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:600;">Abrir o documento</a></p>
+    <p>Segue ${v.tipo === "minuta" ? `a <strong>minuta</strong> do contrato de compra e venda (versão ${v.numero}, em PDF)` : "o <strong>contrato de compra e venda</strong> para assinatura (em PDF)"} do imóvel ${endereco}.</p>
+    <p><a href="${url}" style="display:inline-block;background:#1d1d6b;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:600;">Abrir o PDF</a></p>
     <p style="color:#6b7280;font-size:12px;">O link vale por 72 horas. ${v.tipo === "minuta" ? "É uma minuta, ainda sujeita a ajustes. " : ""}Enviado por ${ator.nome} — RE/MAX Engimob.</p></div>`;
   const r = await enviarEmail({ to: destino.email, subject: `${v.tipo === "minuta" ? "Minuta" : "Contrato"} de compra e venda — ${endereco}`, html });
-  await novoEvento(prisma, c.id, ator, r.ok ? "versao_enviada" : "envio_falhou", { versao: v.numero, canal: "email", para: destino.nome, papel: destino.papel });
+  await novoEvento(prisma, c.id, ator, r.ok ? "versao_enviada" : "envio_falhou", { versao: v.numero, canal: "email", formato: "pdf", para: destino.nome, papel: destino.papel });
   if (!r.ok) return { ok: false, erro: "O e-mail não saiu. Tente de novo ou envie por WhatsApp." };
   return { ok: true, whatsappUrl: null, mensagem, email: true };
 }

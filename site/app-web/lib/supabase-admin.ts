@@ -390,6 +390,14 @@ export async function subirDocumentoGerado(caminho: string, arquivo: Buffer, con
   if (error) throw new Error(`Não consegui subir o documento gerado: ${error.message}`);
 }
 
+// Baixa um documento gerado (bucket privado) para o servidor — usado quando uma versão do contrato é editada dentro do
+// sistema: a nova versão nasce do arquivo da anterior. Devolve null se não achar.
+export async function baixarDocumentoGerado(caminho: string): Promise<Buffer | null> {
+  const { data, error } = await supabaseAdmin().storage.from(BUCKET_DOCUMENTOS_GERADOS).download(caminho);
+  if (error || !data) return null;
+  return Buffer.from(await data.arrayBuffer());
+}
+
 // 24h de validade — bastante folga pra quem gerou o documento agora e quer
 // abrir em seguida, e também renovada do zero toda vez que a tela que lista
 // o documento é recarregada (ver resolverUrlDocumentoGerado), então nunca

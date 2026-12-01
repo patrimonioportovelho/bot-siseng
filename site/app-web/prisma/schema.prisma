@@ -2496,6 +2496,11 @@ model contratos_cv_versoes {
   arquivo_caminho String
   arquivo_sha256  String
   extensao        String   @default("docx")
+  texto           Json?
+  origem          String   @default("cadastro")
+  pdf_caminho     String?
+  pdf_sha256      String?
+  codigo          String?
 
   @@unique([contrato_id, numero])
 }

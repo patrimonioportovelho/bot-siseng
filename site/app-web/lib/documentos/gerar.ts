@@ -915,7 +915,9 @@ async function montarDadosTransacao(
     Honorarios,
     Chave: t.chave ?? "",
     Loja: t.lojas.nome,
-    DataAssinaturaExtenso: dataPorExtenso(dataAssinaturaContrato),
+    // Contrato de compra e venda: a data só existe depois de assinado (o administrativo lança no cadastro), então
+    // antes disso sai o espaço em branco para preencher à mão — não o dia em que o documento foi gerado.
+    DataAssinaturaExtenso: t.data_assinatura ? dataPorExtenso(t.data_assinatura) : "____ de ____________________ de ______",
     TextoAssinaturas: [
       ...proprietarios.map((c) => blocoAssinaturaCliente(c, "VENDEDOR(A)")),
       ...interessados.map((c) => blocoAssinaturaCliente(c, "COMPRADOR(A)"))

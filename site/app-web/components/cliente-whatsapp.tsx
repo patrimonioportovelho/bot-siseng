@@ -21,6 +21,7 @@ export function ClienteWhatsapp({
   nome,
   telefoneDigitos,
   etapa,
+  etiquetas = [],
   jaContatado,
   imovelReferencia,
   remetentes,
@@ -35,6 +36,7 @@ export function ClienteWhatsapp({
   nome: string;
   telefoneDigitos: string | null;
   etapa: EtapaFunilId;
+  etiquetas?: string[];
   jaContatado: boolean;
   imovelReferencia: string | null;
   remetentes: { id: string; nome: string }[];
@@ -54,7 +56,7 @@ export function ClienteWhatsapp({
 
   const ctx = useMemo(() => ({ nome: primeiroNome(nome), remetente, imovel: imovelReferencia }), [nome, remetente, imovelReferencia]);
 
-  const [modeloId, setModeloId] = useState(modeloSugeridoCliente(etapa, jaContatado));
+  const [modeloId, setModeloId] = useState(modeloSugeridoCliente(etapa, jaContatado, etiquetas));
   const modelo = MODELO_CLIENTE_POR_ID.get(modeloId) ?? MODELOS_MENSAGEM_CLIENTE[0];
   const [texto, setTexto] = useState(() => preencherMensagem(modelo.texto, ctx));
   const [editado, setEditado] = useState(false);

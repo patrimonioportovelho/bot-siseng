@@ -14,7 +14,7 @@ import { carregarFicha } from "@/lib/crm/ficha-servidor";
 import { carregarEdicoes } from "@/lib/crm/roteiro-edicoes-servidor";
 import { etapaDoCliente } from "@/lib/clientes/funil-servidor";
 import { carregarVinculosCliente } from "@/lib/clientes/vinculos-servidor";
-import { moverClienteFunilAction, registrarContatoClienteAction, transferirClienteAction } from "../../funil-actions";
+import { marcarInteresseAction, moverClienteFunilAction, registrarContatoClienteAction, transferirClienteAction } from "../../funil-actions";
 import { agendarAtividadeAction, concluirAtividadeAction, optOutAction, removerAtividadeAction, concluirAtendimentoAction, descartarAtendimentoAction, salvarAtendimentoAction, salvarFichaAction, adicionarGanchoAction, removerGanchoAction, salvarCanaisAction, semProximaAtividadeAction } from "../../crm-actions";
 
 export const dynamic = "force-dynamic";
@@ -69,7 +69,7 @@ export default async function EtiquetaClientePage({ params, searchParams }: { pa
     criadoEm: cliente.created_at.toISOString(),
     etapa: etapa.derivacao.etapa,
     motivo: etapa.derivacao.motivo,
-    papeis: etapa.derivacao.papeis,
+    etiquetas: etapa.derivacao.etiquetas,
     movido: etapa.derivacao.manual,
     atendimentoDesde: etapa.atendimentoDesde ? etapa.atendimentoDesde.toISOString() : null,
     imovelReferencia: vinculos.imovelReferencia
@@ -116,7 +116,7 @@ export default async function EtiquetaClientePage({ params, searchParams }: { pa
           },
           ficha: { inicial: ficha, acoes: { salvar: salvarFichaAction, adicionarGancho: adicionarGanchoAction, removerGancho: removerGanchoAction } }
         }}
-        acoes={{ mover: moverClienteFunilAction, registrarContato: registrarContatoClienteAction, transferir: transferirClienteAction }}
+        acoes={{ mover: moverClienteFunilAction, interesse: marcarInteresseAction, registrarContato: registrarContatoClienteAction, transferir: transferirClienteAction }}
       />
     </div>
   );

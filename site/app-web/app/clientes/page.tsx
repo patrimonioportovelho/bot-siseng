@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { lojasSelecionadas, whereLojaFiltro } from "@/lib/lojas/filtro";
 import { ehNovo, SELO_NOVO_CLASSES, LINHA_NOVA_CLASSES } from "@/lib/novo";
 import { etapasDosClientes } from "@/lib/clientes/funil-servidor";
-import { ETAPA_FUNIL_POR_ID } from "@/lib/clientes/funil";
+import { ETAPA_FUNIL_POR_ID, ETIQUETAS, COR_ETIQUETA, textoEtiqueta } from "@/lib/clientes/funil";
 
 export const dynamic = "force-dynamic";
 
@@ -126,11 +126,21 @@ export default async function ClientesPage({
                   {nova && <span className={SELO_NOVO_CLASSES}>Novo</span>}
                   {c.nome}
                 </span>
-                <span>
+                <span className="flex items-center gap-1 flex-wrap">
                   {(() => {
                     const e = etapas.get(c.id);
                     const info = e ? ETAPA_FUNIL_POR_ID.get(e.etapa) : null;
-                    return info ? <span className={`text-[10px] font-bold rounded-full px-2 py-0.5 border ${info.cor}`}>{info.label}</span> : null;
+                    if (!e || !info) return null;
+                    return (
+                      <>
+                        <span className={`text-[10px] font-bold rounded-full px-2 py-0.5 border ${info.cor}`}>{info.label}</span>
+                        {e.etiquetas.map((t) => (
+                          <span key={t.id} className={`text-[9px] font-semibold rounded-full px-1.5 py-0.5 border ${COR_ETIQUETA[ETIQUETAS[t.id].grupo]}`}>
+                            {textoEtiqueta(t)}
+                          </span>
+                        ))}
+                      </>
+                    );
                   })()}
                 </span>
                 <span className="text-xs text-gray-500 truncate">{c.parceiros?.nome ?? "—"}</span>

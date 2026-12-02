@@ -10,7 +10,9 @@ import {
   derivarEtapa,
   prefixoElaboracao,
   type Derivacao,
+  type Etiqueta,
   type EtapaFunilId,
+  type EtiquetaId,
   type SinaisCliente
 } from "@/lib/clientes/funil";
 
@@ -34,6 +36,7 @@ export type ClienteFunil = {
   coluna: EtapaFunilId;
   motivo: string;
   papeis: string[];
+  etiquetas: Etiqueta[];
   // coluna escolhida à mão
   movido: boolean;
   colunaAutomatica: EtapaFunilId;
@@ -61,7 +64,9 @@ function sinaisVazios(): SinaisCliente {
     avaliacaoAtiva: null,
     avaliacaoEm: null,
     contratoEm: null,
-    atendimentoManual: false
+    atendimentoManual: false,
+    processos: {},
+    interesses: []
   };
 }
 
@@ -71,17 +76,17 @@ export async function carregarSinais(ids: string[] | null): Promise<Map<string, 
   const filtro = ids ? { in: ids } : undefined;
   const desdeProposta = new Date(Date.now() - DIAS_PROPOSTA_RECENTE * DIA_MS);
 
-  const [imoveis, adm, gestoes, transacoes, contrapartes, propostas, avaliacoes] = await Promise.all([
+  const [imoveis, adm, gestoes, transacoes, contrapartes, propostas, avaliacoes, contratos] = await Promise.all([
     prisma.imoveis_proprietarios.findMany({ where: { ...(filtro ? { cliente_id: filtro } : {}), imoveis: { excluido: false } }, select: { cliente_id: true } }),
     prisma.adm_imoveis.findMany({ where: { ...(filtro ? { cliente_id: filtro } : {}), excluido: false }, select: { cliente_id: true, status: true } }),
     prisma.gestoes.findMany({ where: { ...(filtro ? { cliente_id: filtro } : {}), excluido: false }, select: { cliente_id: true, imovel_id: true, created_at: true } }),
     prisma.transacoes.findMany({
       where: { excluido: false, ...(filtro ? { OR: [{ cliente_id: filtro }, { cliente_contraparte_id: filtro }] } : {}) },
-      select: { tipo: true, status: true, andamento: true, cliente_id: true, cliente_contraparte_id: true, imovel_id: true, created_at: true, data_vencimento: true }
+      select: { id: true, tipo: true, status: true, andamento: true, cliente_id: true, cliente_contraparte_id: true, imovel_id: true, created_at: true, data_vencimento: true }
     }),
     prisma.transacoes_contrapartes.findMany({
       where: { ...(filtro ? { cliente_id: filtro } : {}), transacoes: { excluido: false } },
-      select: { cliente_id: true, transacoes: { select: { tipo: true, status: true, andamento: true, created_at: true, data_vencimento: true } } }
+      select: { cliente_id: true, transacoes: { select: { id: true, tipo: true, status: true, andamento: true, created_at: true, data_vencimento: true } } }
     }),
     prisma.propostas.findMany({ where: { ...(filtro ? { cliente_id: filtro } : {}), created_at: { gte: desdeProposta } }, select: { cliente_id: true, created_at: true } }),
     prisma.avaliacoes.findMany({
@@ -93,7 +98,9 @@ export async function carregarSinais(ids: string[] | null): Promise<Map<string, 
         data_validade: true,
         andamentos: { where: { excluido: false }, orderBy: { created_at: "desc" }, take: 1, select: { status_andamento: true } }
       }
-    })
+    }),
+    // ponto em que está o contrato de compra e venda controlado (minuta, definitivo, assinado)
+    prisma.contratos_cv.findMany({ where: { status: { not: "cancelado" } }, select: { transacao_id: true, status: true, versao_atual: true } })
   ]);
 
   const mapa = new Map<string, SinaisCliente>();
@@ -119,6 +126,25 @@ export async function carregarSinais(ids: string[] | null): Promise<Map<string, 
     tipo === "Locação" && ((!!status && STATUS_LOCACAO_ATIVA.includes(status)) || (status === STATUS_LOCACAO_SEM_ADM && vencimento !== null && vencimento >= hoje));
   const compraAssinada = (tipo: string, status: string | null) => tipo === "Compra e Venda" && !!status && STATUS_COMPRA_FINALIZADA.includes(status);
   const emCurso = (andamento: string | null) => !!andamento && ANDAMENTOS_EM_CURSO.includes(andamento);
+
+  const contratoDe = new Map(contratos.map((c) => [c.transacao_id, c]));
+  const pontoDaCompraVenda = (transacaoId: string, status: string | null, andamento: string | null) => {
+    const c = contratoDe.get(transacaoId);
+    if (c?.status === "em_edicao") return c.versao_atual > 0 ? `minuta ${c.versao_atual}` : "contrato aberto";
+    if (c?.status === "definitivo") return "aguardando assinatura";
+    if (status?.startsWith(prefixoElaboracao)) return "elaboração do contrato";
+    const ponto = andamento?.toLowerCase() ?? null;
+    return ponto === "elaboração" ? "elaboração do contrato" : (ponto ?? (c ? "assinado" : null));
+  };
+  // marca o processo no cliente; entre dois do mesmo tipo fica o primeiro que diz em que ponto está
+  const processo = (s: SinaisCliente, id: EtiquetaId, detalhe: string | null = null) => {
+    if (!s.processos[id]) s.processos[id] = detalhe;
+  };
+  const marcarProcesso = (s: SinaisCliente, ladoDono: boolean, t: { id: string; tipo: string; status: string | null; andamento: string | null; data_vencimento: Date | null }) => {
+    const elaborando = !!t.status?.startsWith(prefixoElaboracao);
+    if (t.tipo === "Locação" && (elaborando || locacaoRodando(t.tipo, t.status, t.data_vencimento))) processo(s, "locacao", elaborando ? "elaboração do contrato" : null);
+    if (t.tipo === "Compra e Venda" && (elaborando || (compraAssinada(t.tipo, t.status) && emCurso(t.andamento)))) processo(s, ladoDono ? "venda" : "compra", pontoDaCompraVenda(t.id, t.status, t.andamento));
+  };
 
   // lado locatário/comprador
   const lado = (id: string, tipo: string, status: string | null, andamento: string | null, criadoEm: Date, vencimento: Date | null) => {
@@ -154,16 +180,24 @@ export async function carregarSinais(ids: string[] | null): Promise<Map<string, 
     if (locacaoRodando(t.tipo, t.status, t.data_vencimento) || vendendo) dono.proprietarioAtivo = true;
     else if (t.status) concluir(dono, cancelada ? "Negócio cancelado" : t.tipo === "Locação" ? "Locação encerrada" : "Venda concluída");
     if (compraAssinada(t.tipo, t.status) && t.imovel_id) imoveisVendidos.add(t.imovel_id);
+    marcarProcesso(dono, true, t);
     lado(t.cliente_contraparte_id, t.tipo, t.status, t.andamento, t.created_at, t.data_vencimento);
+    marcarProcesso(de(t.cliente_contraparte_id), false, t);
   }
-  for (const c of contrapartes) lado(c.cliente_id, c.transacoes.tipo, c.transacoes.status, c.transacoes.andamento, c.transacoes.created_at, c.transacoes.data_vencimento);
+  for (const c of contrapartes) {
+    lado(c.cliente_id, c.transacoes.tipo, c.transacoes.status, c.transacoes.andamento, c.transacoes.created_at, c.transacoes.data_vencimento);
+    marcarProcesso(de(c.cliente_id), false, c.transacoes);
+  }
 
   for (const i of imoveis) de(i.cliente_id).proprietario = true;
   for (const a of adm) {
     const s = de(a.cliente_id);
     s.proprietario = true;
     if (a.status === "Encerrado") concluir(s, "Administração encerrada");
-    else s.proprietarioAtivo = true;
+    else {
+      s.proprietarioAtivo = true;
+      processo(s, "administracao");
+    }
   }
   for (const g of gestoes) {
     const s = de(g.cliente_id);
@@ -171,7 +205,10 @@ export async function carregarSinais(ids: string[] | null): Promise<Map<string, 
     novoEvento(s, g.created_at);
     // gestão de imóvel já vendido não segura o cliente
     if (g.imovel_id && imoveisVendidos.has(g.imovel_id)) concluir(s, "Venda concluída");
-    else s.proprietarioAtivo = true;
+    else {
+      s.proprietarioAtivo = true;
+      processo(s, "gestao");
+    }
   }
   for (const p of propostas) {
     const s = de(p.cliente_id);
@@ -183,10 +220,14 @@ export async function carregarSinais(ids: string[] | null): Promise<Map<string, 
     const s = de(a.cliente_id);
     novoEvento(s, a.created_at);
     // Financiamento aprovado e ainda em processo (com validade em dia e andamento não concluído): o processo da compra segue.
-    if (a.status === "Aprovado" && (!a.data_validade || a.data_validade >= hoje) && a.andamentos[0]?.status_andamento !== "Concluído") s.financiamentoEmCurso = true;
+    if (a.status === "Aprovado" && (!a.data_validade || a.data_validade >= hoje) && a.andamentos[0]?.status_andamento !== "Concluído") {
+      s.financiamentoEmCurso = true;
+      s.processos.financiamento = a.andamentos[0]?.status_andamento?.toLowerCase() ?? "aprovado";
+    }
     // Quem já tem contrato: avaliação anterior a ele já virou o contrato, e avaliação "Aprovado" depois dele é o
     // financiamento da própria compra (não é um novo atendimento). Só uma análise nova, depois do contrato, conta.
     if (s.contratoEm && (a.created_at <= s.contratoEm || a.status === "Aprovado")) continue;
+    processo(s, "financiamento", a.status?.toLowerCase() ?? null);
     // vale a avaliação em andamento mais recente
     if (!s.avaliacaoEm || a.created_at > s.avaliacaoEm) {
       s.avaliacaoAtiva = a.status;
@@ -197,10 +238,11 @@ export async function carregarSinais(ids: string[] | null): Promise<Map<string, 
 }
 
 // O que está no próprio cadastro: marcação de atendimento e coluna escolhida à mão.
-type MarcasDoCliente = { atendimento_desde: Date | null; funil_coluna: string | null; funil_coluna_em: Date | null };
+type MarcasDoCliente = { atendimento_desde: Date | null; funil_coluna: string | null; funil_coluna_em: Date | null; interesses: string[] };
 const comMarcas = (s: SinaisCliente | undefined, c: MarcasDoCliente): SinaisCliente => ({
   ...(s ?? sinaisVazios()),
   atendimentoManual: !!c.atendimento_desde,
+  interesses: c.interesses,
   manual: c.funil_coluna && c.funil_coluna_em ? { etapa: c.funil_coluna, em: c.funil_coluna_em } : null
 });
 
@@ -217,7 +259,7 @@ export async function carregarFunil(where: object, opcoes: { restrito?: boolean 
   const baseClientes = await prisma.clientes.findMany({
       where,
       orderBy: { created_at: "desc" },
-      select: { id: true, id_legado: true, nome: true, telefone: true, email: true, created_at: true, atendimento_desde: true, funil_coluna: true, funil_coluna_em: true, repasse_desde: true, parceiros: { select: { nome: true, funcao: true, status_funcao: true } } }
+      select: { id: true, id_legado: true, nome: true, telefone: true, email: true, created_at: true, atendimento_desde: true, funil_coluna: true, funil_coluna_em: true, interesses: true, repasse_desde: true, parceiros: { select: { nome: true, funcao: true, status_funcao: true } } }
   });
   const clientes = baseClientes;
   const ids = opcoes.restrito ? clientes.map((c) => c.id) : null;
@@ -246,6 +288,7 @@ export async function carregarFunil(where: object, opcoes: { restrito?: boolean 
       coluna: d.etapa,
       motivo: d.motivo,
       papeis: d.papeis,
+      etiquetas: d.etiquetas,
       movido: d.manual,
       colunaAutomatica: d.etapaAutomatica,
       atendimentoDesde: c.atendimento_desde ? c.atendimento_desde.toISOString() : null,
@@ -258,7 +301,7 @@ export async function carregarFunil(where: object, opcoes: { restrito?: boolean 
 
 // Etapa de um cliente só (movimentos e etiqueta).
 export async function etapaDoCliente(id: string): Promise<{ derivacao: Derivacao; atendimentoDesde: Date | null } | null> {
-  const c = await prisma.clientes.findUnique({ where: { id }, select: { id: true, atendimento_desde: true, funil_coluna: true, funil_coluna_em: true } });
+  const c = await prisma.clientes.findUnique({ where: { id }, select: { id: true, atendimento_desde: true, funil_coluna: true, funil_coluna_em: true, interesses: true } });
   if (!c) return null;
   const sinais = await carregarSinais([id]);
   return { derivacao: derivarEtapa(comMarcas(sinais.get(id), c)), atendimentoDesde: c.atendimento_desde };

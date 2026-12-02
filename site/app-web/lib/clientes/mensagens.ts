@@ -202,15 +202,17 @@ const SUGERIDO: Record<EtapaFunilId, string> = {
   atendimento: "atend_acompanhar",
   proposta: "prop_acompanhar",
   negocio: "neg_parabens",
-  proprietarios: "prop_checkin",
-  inquilinos: "inq_relacionamento",
-  // a coluna Compradores agora é de quem está procurando comprar
-  compradores: "atend_acompanhar",
+  carteira: "prop_checkin",
   concluidos: "comp_posvenda"
 };
 
 // Modelo sugerido pela etapa; um lead que já foi contactado e não respondeu ganha o "retomar".
-export function modeloSugeridoCliente(etapa: EtapaFunilId, jaContatado: boolean): string {
+export function modeloSugeridoCliente(etapa: EtapaFunilId, jaContatado: boolean, etiquetas: string[] = []): string {
   if (etapa === "leads" && jaContatado) return "lead_retomar";
+  // quem está procurando é atendimento; na carteira, a etiqueta diz com quem se está falando
+  if (etiquetas.includes("quer_comprar") || etiquetas.includes("quer_alugar")) {
+    if (etapa === "leads" || etapa === "carteira") return "atend_acompanhar";
+  }
+  if (etapa === "carteira" && etiquetas.includes("inquilino")) return "inq_relacionamento";
   return SUGERIDO[etapa] ?? "livre";
 }

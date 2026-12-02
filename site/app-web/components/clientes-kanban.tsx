@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { DockArraste, useAutoRolagemArraste } from "@/components/dock-arraste";
 import { useQuadroOtimista } from "@/components/use-quadro-otimista";
-import { ETAPAS_FUNIL, ETAPA_FUNIL_POR_ID, type EtapaFunilId } from "@/lib/clientes/funil";
+import { ETAPAS_FUNIL, ETIQUETAS, COR_ETIQUETA, textoEtiqueta, type EtapaFunilId, type EtiquetaId } from "@/lib/clientes/funil";
 import type { ClienteFunil } from "@/lib/clientes/funil-servidor";
 
 // Quadro (Kanban) de Clientes. A coluna é calculada no servidor pelo que está ativo (ver lib/clientes/funil.ts) e
@@ -48,6 +48,8 @@ export function ClientesKanban({
   const [busca, setBusca] = useState("");
   const [filtroCorretor, setFiltroCorretor] = useState("");
   const [soSemContato, setSoSemContato] = useState(false);
+  // etiquetas escolhidas no filtro: o cliente precisa ter todas
+  const [filtroEtiquetas, setFiltroEtiquetas] = useState<EtiquetaId[]>([]);
   const [limites, setLimites] = useState<Partial<Record<EtapaFunilId, number>>>({});
 
   // Atualização automática: traz clientes novos e as mudanças de etapa que vierem de outras telas.
@@ -79,9 +81,16 @@ export function ClientesKanban({
         if (c.corretorAtivo) return false; // sem corretor ativo: precisa de transferência
       } else if (filtroCorretor && c.corretorNome !== filtroCorretor) return false;
       if (soSemContato && c.ultimoContatoDias !== null && c.ultimoContatoDias < 7) return false;
+      if (filtroEtiquetas.some((id) => !c.etiquetas.some((e) => e.id === id))) return false;
       return true;
     });
-  }, [cards, busca, filtroCorretor, soSemContato]);
+  }, [cards, busca, filtroCorretor, soSemContato, filtroEtiquetas]);
+
+  const totalPorEtiqueta = useMemo(() => {
+    const t = new Map<EtiquetaId, number>();
+    for (const c of cards) for (const e of c.etiquetas) t.set(e.id, (t.get(e.id) ?? 0) + 1);
+    return t;
+  }, [cards]);
 
   const novosParaVoce = useMemo(() => (modoCorretor ? cards.filter((c) => c.repasseDesde).length : 0), [modoCorretor, cards]);
 
@@ -126,6 +135,31 @@ export function ClientesKanban({
           Sem contato há 7 dias ou mais
         </label>
         <span className="text-[11px] text-gray-400 ml-auto">{filtrados.length} de {cards.length} clientes · atualiza sozinho</span>
+      </div>
+
+      <div className="flex items-center gap-1.5 flex-wrap">
+        <span className="text-[11px] text-gray-500 mr-1">Etiquetas:</span>
+        {(Object.keys(ETIQUETAS) as EtiquetaId[]).map((id) => {
+          const ligada = filtroEtiquetas.includes(id);
+          const total = totalPorEtiqueta.get(id) ?? 0;
+          if (!total && !ligada) return null;
+          return (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={ligada}
+              onClick={() => setFiltroEtiquetas((l) => (ligada ? l.filter((x) => x !== id) : [...l, id]))}
+              className={`text-[11px] rounded-full border px-2.5 py-0.5 ${ligada ? "bg-gray-800 text-white border-gray-800" : COR_ETIQUETA[ETIQUETAS[id].grupo]}`}
+            >
+              {ETIQUETAS[id].rotulo} <span className="opacity-60">{total}</span>
+            </button>
+          );
+        })}
+        {filtroEtiquetas.length > 0 && (
+          <button type="button" onClick={() => setFiltroEtiquetas([])} className="text-[11px] text-gray-500 underline ml-1">
+            Limpar
+          </button>
+        )}
       </div>
 
       {erro && (
@@ -220,7 +254,6 @@ const Cartao = memo(function Cartao({
   const diasCadastro = formatarDias(c.criadoEm);
   const emAtendimento = c.coluna === "atendimento" && c.atendimentoDesde ? formatarDias(c.atendimentoDesde) : null;
   const precisaContato = c.coluna === "leads" || c.coluna === "atendimento" || c.coluna === "proposta" || c.coluna === "negocio";
-  const outrosPapeis = c.papeis.filter((p) => ETAPA_FUNIL_POR_ID.get(c.coluna)?.label.replace(/s$/, "") !== p);
 
   return (
     <Link
@@ -243,11 +276,11 @@ const Cartao = memo(function Cartao({
         {c.movido && <span title="Posição escolhida arrastando o cartão">✋ </span>}
         {c.motivo}
       </div>
-      {outrosPapeis.length > 0 && (
+      {c.etiquetas.length > 0 && (
         <div className="flex items-center gap-1 flex-wrap">
-          {outrosPapeis.map((p) => (
-            <span key={p} className="text-[9px] font-bold rounded-full px-1.5 py-0.5 border bg-gray-50 text-gray-500 border-gray-200">
-              {p}
+          {c.etiquetas.map((e) => (
+            <span key={e.id} className={`text-[9px] font-semibold rounded-full px-1.5 py-0.5 border ${COR_ETIQUETA[ETIQUETAS[e.id].grupo]}`}>
+              {textoEtiqueta(e)}
             </span>
           ))}
         </div>

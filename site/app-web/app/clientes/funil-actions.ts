@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { logAlteracao, requireEdicao } from "@/lib/auth";
 import { moverCliente } from "@/lib/clientes/funil-mover";
-import type { EtapaFunilId } from "@/lib/clientes/funil";
+import { ETIQUETAS, INTERESSES, type EtapaFunilId, type Interesse } from "@/lib/clientes/funil";
 import { FUNCOES_CORRETOR } from "@/lib/transacoes/opcoes";
 import { registrarAviso } from "@/lib/avisos-equipe";
 
@@ -20,6 +20,21 @@ export async function moverClienteFunilAction(id: string, destino: EtapaFunilId 
     revalidatePath("/clientes");
     revalidatePath("/clientes/funil");
   }
+  return { ok: true };
+}
+
+// Etiquetas marcadas à mão ("quer comprar", "quer alugar").
+export async function marcarInteresseAction(id: string, interesse: Interesse, ligado: boolean): Promise<{ ok: true } | { ok: false; erro: string }> {
+  await requireEdicao("clientes");
+  if (!INTERESSES.includes(interesse)) return { ok: false, erro: "Etiqueta inválida." };
+  const c = await prisma.clientes.findUnique({ where: { id }, select: { interesses: true } });
+  if (!c) return { ok: false, erro: "Cliente não encontrado." };
+  const novos = ligado ? [...new Set([...c.interesses, interesse])] : c.interesses.filter((x) => x !== interesse);
+  await prisma.clientes.update({ where: { id }, data: { interesses: novos } });
+  await logAlteracao({ entidadeTipo: "clientes", entidadeId: id, acao: ligado ? "marcar_etiqueta" : "tirar_etiqueta", dadosDepois: { etiqueta: ETIQUETAS[interesse].rotulo } }).catch(() => undefined);
+  revalidatePath("/clientes");
+  revalidatePath("/clientes/funil");
+  revalidatePath(`/clientes/${id}/etiqueta`);
   return { ok: true };
 }
 

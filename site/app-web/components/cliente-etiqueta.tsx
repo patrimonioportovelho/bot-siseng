@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, useTransition, type ReactNode } from "reac
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ClienteWhatsapp } from "@/components/cliente-whatsapp";
-import { ETAPAS_FUNIL, ETAPA_FUNIL_POR_ID, type EtapaFunilId } from "@/lib/clientes/funil";
+import { ETAPAS_FUNIL, ETAPA_FUNIL_POR_ID, ETIQUETAS, COR_ETIQUETA, INTERESSES, textoEtiqueta, type Etiqueta, type EtapaFunilId, type Interesse } from "@/lib/clientes/funil";
 import type { VinculoCliente } from "@/lib/clientes/vinculos-servidor";
 import type { ContatoCliente } from "@/app/clientes/funil-actions";
 import { CartaoAtividades, CartaoCanais, ProximaAtividade, type AcoesCrm } from "@/components/cliente-crm";
@@ -30,7 +30,7 @@ export type DadosClienteEtiqueta = {
   criadoEm: string;
   etapa: EtapaFunilId;
   motivo: string;
-  papeis: string[];
+  etiquetas: Etiqueta[];
   movido: boolean;
   atendimentoDesde: string | null;
   imovelReferencia: string | null;
@@ -53,6 +53,7 @@ export type CrmDaEtiqueta = {
 
 type Acoes = {
   mover?: (id: string, destino: EtapaFunilId | "auto") => Promise<{ ok: true } | { ok: false; erro: string }>;
+  interesse?: (id: string, interesse: Interesse, ligado: boolean) => Promise<{ ok: true } | { ok: false; erro: string }>;
   registrarContato: (
     clienteId: string,
     dados: { tipo: string; resultado: string | null; nota: string | null }
@@ -141,6 +142,14 @@ export function ClienteEtiqueta({
     else startTransition(() => router.refresh());
   }
 
+  async function alternarInteresse(i: Interesse, ligado: boolean) {
+    setErro("");
+    if (!acoes.interesse) return;
+    const r = await acoes.interesse(d.id, i, ligado);
+    if (!r.ok) setErro(r.erro);
+    else startTransition(() => router.refresh());
+  }
+
   async function adicionar() {
     setSalvando(true);
     setErro("");
@@ -200,13 +209,32 @@ export function ClienteEtiqueta({
               )}
               {crm.optOut && <span className="text-[10px] font-bold rounded-full px-2 py-0.5 border bg-red-50 text-red-700 border-red-200">⛔ Opt-out (não quer novidades)</span>}
               {crm.telefoneInvalido && <span className="text-[10px] font-bold rounded-full px-2 py-0.5 border bg-amber-50 text-amber-700 border-amber-200">Telefone inválido</span>}
-              {d.papeis
-                .filter((p) => etapa?.label.replace(/s$/, "") !== p)
-                .map((p) => (
-                  <span key={p} className="text-[10px] font-bold rounded-full px-2 py-0.5 border bg-gray-50 text-gray-500 border-gray-200">
-                    também {p}
+            </div>
+            <div className="flex items-center gap-1.5 flex-wrap mt-1.5">
+              {d.etiquetas
+                .filter((e) => !(acoes.interesse && ETIQUETAS[e.id].grupo === "interesse"))
+                .map((e) => (
+                  <span key={e.id} className={`text-[10px] font-semibold rounded-full px-2 py-0.5 border ${COR_ETIQUETA[ETIQUETAS[e.id].grupo]}`}>
+                    {textoEtiqueta(e)}
                   </span>
                 ))}
+              {acoes.interesse &&
+                INTERESSES.map((i) => {
+                  const ligado = d.etiquetas.some((e) => e.id === i);
+                  return (
+                    <button
+                      key={i}
+                      type="button"
+                      aria-pressed={ligado}
+                      title={ligado ? "Clique para tirar a etiqueta" : "Clique para marcar"}
+                      onClick={() => void alternarInteresse(i, !ligado)}
+                      className={`text-[10px] font-semibold rounded-full px-2 py-0.5 border ${ligado ? COR_ETIQUETA.interesse : "border-dashed border-gray-300 text-gray-400 hover:text-gray-700"}`}
+                    >
+                      {ligado ? "✓ " : "+ "}
+                      {ETIQUETAS[i].rotulo}
+                    </button>
+                  );
+                })}
             </div>
             <div className="text-xs text-gray-600 mt-2 flex flex-wrap gap-x-4 gap-y-0.5">
               <span>{d.telefone ?? "Sem telefone"}</span>
@@ -311,6 +339,7 @@ export function ClienteEtiqueta({
         nome={d.nome}
         telefoneDigitos={d.telefoneDigitos}
         etapa={d.etapa}
+        etiquetas={d.etiquetas.map((e) => e.id)}
         jaContatado={jaContatado}
         imovelReferencia={d.imovelReferencia}
         remetentes={remetentes}

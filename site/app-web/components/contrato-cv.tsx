@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { ContratoTela } from "@/lib/contratos/servico";
 import {
@@ -15,6 +15,7 @@ import {
   reabrirContratoAction,
   salvarEdicaoAction
 } from "@/app/transacoes/[id]/contrato-actions";
+import { EditorDocumento } from "@/components/editor-contrato";
 
 const STATUS: Record<string, string> = {
   em_edicao: "Em edição",
@@ -50,8 +51,10 @@ function detalheDoEvento(d: Record<string, unknown>): string {
     const l = [`${d.alterados} parágrafo(s) alterado(s)`];
     if (d.incluidos) l.push(`${d.incluidos} incluído(s)`);
     if (d.removidos) l.push(`${d.removidos} removido(s)`);
+    if (d.movidos) l.push(`${d.movidos} movido(s)`);
     partes.push(l.join(", "));
   }
+  if (Array.isArray(d.lugares) && d.lugares.length) partes.push((d.lugares as string[]).join("; "));
   if (Array.isArray(d.campos_alterados) && d.campos_alterados.length) partes.push(`cadastro mudou: ${(d.campos_alterados as string[]).join(", ")}`);
   if (d.descartou_edicoes) partes.push("descartou edições de texto anteriores");
   if (d.motivo) partes.push(`motivo: ${d.motivo}`);
@@ -345,6 +348,7 @@ export function ContratoCV({ transacaoId, dados, podeEditar }: { transacaoId: st
                       {editavel ? "Editar texto" : "Ver texto"}
                     </button>
                   </div>
+                  {v.lugares.length > 0 && <div className="mt-1 text-[11px] text-gray-500">Mudou de lugar: {v.lugares.join("; ")}</div>}
                   {v.alteracoes && v.alteracoes.length > 0 && (
                     <div className="mt-2">
                       <button type="button" className="text-[11px] text-gray-500 underline" onClick={() => setAlteracoesAbertas((a) => (a === v.id ? null : v.id))}>
@@ -505,156 +509,35 @@ function listaConferencia(dados: ContratoTela) {
   );
 }
 
-// ---------------------------------------------------------------------------------------------------------
-// Editor do texto da minuta: cada parágrafo é um campo; as edições viram uma nova minuta (com PIN e registro).
-// ---------------------------------------------------------------------------------------------------------
-type Linha = { chave: number; i: number | null; texto: string; original: string | null; fixo: boolean };
-
-function Auto({ valor, aoMudar, desabilitado, fixo }: { valor: string; aoMudar: (v: string) => void; desabilitado: boolean; fixo: boolean }) {
-  const ref = useRef<HTMLTextAreaElement>(null);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    el.style.height = "0px";
-    el.style.height = `${Math.max(el.scrollHeight, 22)}px`;
-  }, [valor]);
-  return <textarea ref={ref} rows={1} value={valor} disabled={desabilitado} onChange={(e) => aoMudar(e.target.value)} className={`w-full resize-none overflow-hidden bg-transparent text-[13px] leading-relaxed text-gray-900 px-2 py-0.5 rounded border border-transparent hover:border-gray-200 focus:border-gray-400 focus:bg-white outline-none ${fixo ? "font-mono text-[12px]" : ""}`} />;
-}
-
+// Carrega o texto da versão e abre o editor em blocos (components/editor-contrato.tsx).
 function EditorTexto({ transacaoId, contratoId, versaoId, numero, somenteLeitura, aoFechar, aoSalvar }: { transacaoId: string; contratoId: string; versaoId: string; numero: number; somenteLeitura: boolean; aoFechar: () => void; aoSalvar: () => void }) {
-  const [linhas, setLinhas] = useState<Linha[] | null>(null);
+  const [paragrafos, setParagrafos] = useState<{ texto: string; fixo: boolean }[] | null>(null);
   const [erroCarga, setErroCarga] = useState("");
-  const [pin, setPin] = useState("");
-  const [erro, setErro] = useState("");
-  const [salvando, setSalvando] = useState(false);
-  const [totalOriginal, setTotalOriginal] = useState(0);
-  const proxima = useRef(0);
 
   useEffect(() => {
     let vivo = true;
     void lerTextoAction(contratoId, versaoId).then((r) => {
       if (!vivo) return;
-      if (!r.ok) {
-        setErroCarga(r.erro);
-        return;
-      }
-      setTotalOriginal(r.paragrafos.length);
-      setLinhas(r.paragrafos.map((p, i) => ({ chave: proxima.current++, i, texto: p.texto, original: p.texto, fixo: p.fixo })));
+      if (r.ok) setParagrafos(r.paragrafos);
+      else setErroCarga(r.erro);
     });
     return () => {
       vivo = false;
     };
   }, [contratoId, versaoId]);
 
-  const alterados = linhas?.filter((l) => l.i !== null && l.texto !== l.original).length ?? 0;
-  const incluidos = linhas?.filter((l) => l.i === null).length ?? 0;
-  const mantidos = linhas?.filter((l) => l.i !== null).length ?? 0;
-  const removidos = linhas ? totalOriginal - mantidos : 0;
-  const mudou = alterados + incluidos + removidos > 0;
-
-  function fechar() {
-    if (mudou && !somenteLeitura && !window.confirm("Há alterações não salvas. Fechar mesmo assim?")) return;
-    aoFechar();
-  }
-
-  async function salvar() {
-    if (!linhas) return;
-    setErro("");
-    setSalvando(true);
-    try {
-      const r = await salvarEdicaoAction(
-        transacaoId,
-        contratoId,
-        numero,
-        linhas.map((l) => ({ i: l.i, texto: l.texto })),
-        pin
-      );
-      if (!r.ok) {
-        setErro(r.erro);
-        return;
-      }
-      aoSalvar();
-    } catch {
-      setErro("Não foi possível salvar agora. Tente de novo.");
-    } finally {
-      setSalvando(false);
-    }
-  }
-
-  const mudar = (chave: number, texto: string) => setLinhas((l) => l && l.map((x) => (x.chave === chave ? { ...x, texto } : x)));
-  const incluir = (chave: number) => setLinhas((l) => {
-    if (!l) return l;
-    const k = l.findIndex((x) => x.chave === chave);
-    return [...l.slice(0, k + 1), { chave: proxima.current++, i: null, texto: "", original: null, fixo: false }, ...l.slice(k + 1)];
-  });
-  const remover = (chave: number) => setLinhas((l) => l && l.filter((x) => x.chave !== chave));
-
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-3" role="dialog" aria-modal="true">
-      <div className="bg-white rounded-xl shadow-xl w-full max-w-4xl h-[92vh] flex flex-col">
-        <div className="px-5 py-3 border-b border-gray-200 flex items-start gap-3">
-          <div className="flex-1">
-            <h4 className="text-base font-bold text-gray-900">{somenteLeitura ? `Texto da versão ${numero}` : `Editar o texto da minuta ${numero}`}</h4>
-            <p className="text-[11px] text-gray-500">
-              {somenteLeitura ? "Somente leitura." : `Ao salvar, o texto vira a minuta ${numero + 1}, com o seu nome e o PIN. A minuta ${numero} continua guardada e o que você mudar fica registrado.`}
-            </p>
-          </div>
-          <button type="button" className={BTN_NEUTRO} onClick={fechar}>
-            Fechar
-          </button>
-        </div>
-
-        <div className="flex-1 overflow-y-auto px-5 py-3 bg-gray-50">
-          {erroCarga && <div className="text-xs text-red-700">{erroCarga}</div>}
-          {!linhas && !erroCarga && <div className="text-xs text-gray-500">Abrindo o texto...</div>}
-          {linhas && (
-            <div className="bg-white border border-gray-200 rounded-lg p-3 max-w-3xl mx-auto">
-              {linhas.map((l) => {
-                const alterado = l.i === null || l.texto !== l.original;
-                return (
-                  <div key={l.chave} className={`group relative flex items-start gap-1 border-l-2 ${alterado ? "border-gray-800 bg-gray-50" : "border-transparent"}`}>
-                    <div className="flex-1 min-w-0">
-                      <Auto valor={l.texto} aoMudar={(v) => mudar(l.chave, v)} desabilitado={somenteLeitura} fixo={l.fixo} />
-                    </div>
-                    {!somenteLeitura && (
-                      <div className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 flex gap-1 pt-0.5 pr-1 shrink-0">
-                        <button type="button" title={l.fixo ? "Parágrafo de tabela: só edita o texto" : "Incluir um parágrafo abaixo"} disabled={l.fixo} className="text-[11px] text-gray-600 border border-gray-200 rounded px-1.5 disabled:opacity-30" onClick={() => incluir(l.chave)}>
-                          + abaixo
-                        </button>
-                        <button type="button" title={l.fixo ? "Parágrafo de tabela: não pode ser removido" : "Remover o parágrafo"} disabled={l.fixo} className="text-[11px] text-gray-600 border border-gray-200 rounded px-1.5 disabled:opacity-30" onClick={() => remover(l.chave)}>
-                          remover
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        {!somenteLeitura && (
-          <div className="px-5 py-3 border-t border-gray-200 flex items-center gap-3 flex-wrap">
-            <span className="text-xs text-gray-600 flex-1 min-w-[200px]">{mudou ? `${alterados} alterado(s), ${incluidos} incluído(s), ${removidos} removido(s)` : "Nenhuma alteração ainda."}</span>
-            {erro && <span className="text-xs text-red-700 w-full order-last">{erro}</span>}
-            <input
-              className="w-24 border border-gray-300 rounded-lg px-3 py-1.5 text-sm outline-none focus:border-primary"
-              type="password"
-              inputMode="numeric"
-              autoComplete="off"
-              placeholder="Seu PIN"
-              value={pin}
-              onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 4))}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && pin.length === 4 && mudou && !salvando) void salvar();
-              }}
-            />
-            <button type="button" className={BTN_PRINCIPAL} disabled={!mudou || pin.length !== 4 || salvando} onClick={() => void salvar()}>
-              {salvando ? "Salvando..." : `Salvar como minuta ${numero + 1}`}
-            </button>
-          </div>
-        )}
-      </div>
-    </div>
+    <EditorDocumento
+      numero={numero}
+      somenteLeitura={somenteLeitura}
+      paragrafos={paragrafos}
+      erroCarga={erroCarga}
+      aoFechar={aoFechar}
+      salvar={async (itens, pin) => {
+        const r = await salvarEdicaoAction(transacaoId, contratoId, numero, itens, pin);
+        if (r.ok) aoSalvar();
+        return r;
+      }}
+    />
   );
 }

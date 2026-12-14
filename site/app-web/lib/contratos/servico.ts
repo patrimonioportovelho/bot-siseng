@@ -9,6 +9,7 @@ import { jsonCanonico, novoEvento, sha256, verificarCadeia, type Ator } from "@/
 import { conferirContratoCV, type ItemConferencia } from "@/lib/contratos/conferencia";
 import { aplicarEdicao, paragrafosEditaveis, retocarContrato, type ItemEditado } from "@/lib/contratos/docx";
 import { docxParaPdf } from "@/lib/contratos/pdf";
+import { clausulasMudadas, itensMudados, semNumero } from "@/lib/contratos/blocos";
 
 // Fluxo controlado do Contrato de Compra e Venda no administrativo. Toda operação que muda algo exige o PIN de quem
 // age e entra na linha do tempo encadeada. Quem pode agir é decidido nas ações (acesso de edição em Compra e Venda).
@@ -68,27 +69,37 @@ export function compararTextos(antes: string[], depois: string[]): Alteracao[] {
   const m = depois.length;
   const t = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
   for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) t[i][j] = antes[i] === depois[j] ? t[i + 1][j + 1] + 1 : Math.max(t[i + 1][j], t[i][j + 1]);
-  const out: Alteracao[] = [];
+  const trechos: { tirados: string[]; postos: string[] }[] = [{ tirados: [], postos: [] }];
   let i = 0;
   let j = 0;
-  let tirados: string[] = [];
-  let postos: string[] = [];
-  const fechar = () => {
-    const k = Math.max(tirados.length, postos.length);
-    for (let x = 0; x < k; x++) out.push({ antes: curto(tirados[x] ?? "", 400), depois: curto(postos[x] ?? "", 400) });
-    tirados = [];
-    postos = [];
-  };
   while (i < n || j < m) {
     if (i < n && j < m && antes[i] === depois[j]) {
-      fechar();
+      trechos.push({ tirados: [], postos: [] });
       i++;
       j++;
-    } else if (j < m && (i >= n || t[i][j + 1] >= t[i + 1][j])) postos.push(depois[j++]);
-    else tirados.push(antes[i++]);
+    } else if (j < m && (i >= n || t[i][j + 1] >= t[i + 1][j])) trechos[trechos.length - 1].postos.push(depois[j++]);
+    else trechos[trechos.length - 1].tirados.push(antes[i++]);
   }
-  fechar();
-  return out;
+  // o que só mudou de lugar ou de número não é mudança de texto (isso aparece como "cláusula tal passou a ser a tal")
+  const saiu = new Map<string, number>();
+  for (const x of trechos) for (const l of x.tirados) saiu.set(semNumero(l), (saiu.get(semNumero(l)) ?? 0) + 1);
+  const casados = new Map<string, number>();
+  for (const x of trechos)
+    x.postos = x.postos.filter((l) => {
+      const k = semNumero(l);
+      if (!saiu.get(k)) return true;
+      saiu.set(k, saiu.get(k)! - 1);
+      casados.set(k, (casados.get(k) ?? 0) + 1);
+      return false;
+    });
+  for (const x of trechos)
+    x.tirados = x.tirados.filter((l) => {
+      const k = semNumero(l);
+      if (!casados.get(k)) return true;
+      casados.set(k, casados.get(k)! - 1);
+      return false;
+    });
+  return trechos.flatMap((x) => Array.from({ length: Math.max(x.tirados.length, x.postos.length) }, (_, k) => ({ antes: curto(x.tirados[k] ?? "", 400), depois: curto(x.postos[k] ?? "", 400) })));
 }
 
 async function textoDoArquivo(caminho: string): Promise<string[] | null> {
@@ -108,6 +119,8 @@ export type VersaoTela = {
   codigo: string | null;
   temPdf: boolean;
   alteracoes: Alteracao[] | null;
+  // o que mudou de lugar em relação à versão anterior (cláusulas renumeradas e itens movidos)
+  lugares: string[];
 };
 
 export type EdicaoCadastro = { quando: string; quem: string | null; o_que: string; detalhes: string[] };
@@ -268,7 +281,8 @@ export async function carregarContrato(transacaoId: string): Promise<ContratoTel
         em: v.criado_em.toISOString(),
         codigo: v.codigo,
         temPdf: true,
-        alteracoes: meu && dele ? compararTextos(dele, meu).slice(0, 60) : null
+        alteracoes: meu && dele ? compararTextos(dele, meu).slice(0, 60) : null,
+        lugares: meu && dele ? [...clausulasMudadas(dele, meu), ...itensMudados(dele, meu)].slice(0, 30) : []
       };
     })),
     eventos: eventos.map((e) => ({ seq: e.seq, tipo: e.tipo, quem: e.ator_nome, ts: e.ts, detalhe: e.detalhe as Record<string, unknown>, hash: e.hash })),
@@ -443,7 +457,7 @@ export async function lerTexto(contratoId: string, versaoId: string): Promise<Re
 }
 
 // Salva o texto editado como uma nova minuta (a anterior continua guardada). Só a versão mais recente pode ser editada.
-export async function salvarEdicao(ator: Ator, contratoId: string, baseNumero: number, itens: ItemEditado[], pin: string): Promise<Resp<{ numero: number; alterados: number; incluidos: number; removidos: number }>> {
+export async function salvarEdicao(ator: Ator, contratoId: string, baseNumero: number, itens: ItemEditado[], pin: string): Promise<Resp<{ numero: number; alterados: number; incluidos: number; removidos: number; movidos: number }>> {
   const p = await comPin(ator, pin);
   if (!p.ok) return p;
   const c = await doProcesso(contratoId);
@@ -460,7 +474,9 @@ export async function salvarEdicao(ator: Ator, contratoId: string, baseNumero: n
   } catch (e) {
     return { ok: false, erro: e instanceof Error ? e.message : "Não consegui aplicar a edição." };
   }
-  if (r.resumo.alterados + r.resumo.incluidos + r.resumo.removidos === 0) return { ok: false, erro: "Nada mudou no texto." };
+  if (r.resumo.alterados + r.resumo.incluidos + r.resumo.removidos + r.resumo.movidos === 0) return { ok: false, erro: "Nada mudou no texto." };
+  const textoAntes = paragrafosEditaveis(arquivo).map((p) => p.texto);
+  const lugares = [...clausulasMudadas(textoAntes, r.texto), ...itensMudados(textoAntes, r.texto)].slice(0, 30);
   const pub = await publicar(ator, {
     contrato: c,
     tipo: "minuta",
@@ -468,7 +484,7 @@ export async function salvarEdicao(ator: Ator, contratoId: string, baseNumero: n
     docxBase: r.docx,
     dados: base.dados as Record<string, unknown>,
     hashDados: base.hash_dados,
-    evento: { origem: "edicao", base: base.numero, alterados: r.resumo.alterados, incluidos: r.resumo.incluidos, removidos: r.resumo.removidos }
+    evento: { origem: "edicao", base: base.numero, alterados: r.resumo.alterados, incluidos: r.resumo.incluidos, removidos: r.resumo.removidos, movidos: r.resumo.movidos, lugares }
   });
   return pub.ok ? { ...pub, ...r.resumo } : pub;
 }

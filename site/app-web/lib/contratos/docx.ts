@@ -1,4 +1,5 @@
 import PizZip from "pizzip";
+import { movidos } from "@/lib/contratos/blocos";
 
 // Trabalho no .docx do contrato já preenchido: faixa de MINUTA e linha de verificação (os "retoques", sempre refeitos a
 // cada versão), leitura do texto em parágrafos e reescrita dos parágrafos editados dentro do sistema, preservando a
@@ -115,8 +116,8 @@ export function retocarContrato(docx: Buffer, opcoes: { faixa?: string; verifica
 // ---------------------------------------------------------------------------------------------------------
 // Edição do texto
 // ---------------------------------------------------------------------------------------------------------
-export type ItemEditado = { i: number | null; texto: string };
-export type ResumoEdicao = { alterados: number; incluidos: number; removidos: number };
+export type ItemEditado = { i: number | null; texto: string; modelo?: number | null };
+export type ResumoEdicao = { alterados: number; incluidos: number; removidos: number; movidos: number };
 
 function runsDe(atomos: Atomo[]): string {
   const grupos: { rpr: string; texto: string }[] = [];
@@ -166,63 +167,89 @@ function novoComEstiloDe(modelo: string, texto: string): string {
 export const MAX_PARAGRAFOS = 1500;
 export const MAX_TEXTO_PARAGRAFO = 20000;
 
+// Pedaços do corpo do documento que podem trocar de lugar: cada parágrafo solto, ou uma tabela inteira.
+type Elemento = { ini: number; fim: number; tabela: boolean; paragrafos: number[] };
+function elementosDe(xml: string, pars: Paragrafo[]): Elemento[] {
+  const out: Elemento[] = [];
+  pars.forEach((p, i) => {
+    if (!p.fixo) {
+      out.push({ ini: p.ini, fim: p.fim, tabela: false, paragrafos: [i] });
+      return;
+    }
+    const ini = xml.lastIndexOf("<w:tbl>", p.ini);
+    const fim = xml.indexOf("</w:tbl>", p.ini) + "</w:tbl>".length;
+    const ultimo = out[out.length - 1];
+    if (ultimo?.tabela && ultimo.ini === ini) ultimo.paragrafos.push(i);
+    else out.push({ ini, fim, tabela: true, paragrafos: [i] });
+  });
+  return out;
+}
+
 // Aplica as edições: itens na ordem final do documento. i = posição do parágrafo no texto lido (paragrafosEditaveis);
-// i nulo = parágrafo novo. Parágrafos fora da lista foram removidos. Parágrafos de tabela só podem mudar de texto.
+// i nulo = parágrafo novo. Parágrafos fora da lista foram removidos; a ordem pode mudar (cláusulas e itens arrastados).
+// Parágrafos de tabela só mudam de texto e andam juntos, com a tabela.
 export function aplicarEdicao(docx: Buffer, itens: ItemEditado[]): { docx: Buffer; texto: string[]; resumo: ResumoEdicao } {
   const { zip, xml: bruto } = abrirCorpo(docx);
   const xml = tirarRetoquesDoXml(bruto);
   const originais = paragrafosDoXml(xml);
   if (itens.length === 0 || itens.length > MAX_PARAGRAFOS) throw new Error("Texto do contrato inválido.");
 
-  let anterior = -1;
   const usados = new Set<number>();
+  const ordem: number[] = [];
   for (const it of itens) {
     if (typeof it.texto !== "string" || it.texto.length > MAX_TEXTO_PARAGRAFO) throw new Error("Um dos parágrafos está grande demais.");
     if (it.i === null) continue;
-    if (!Number.isInteger(it.i) || it.i < 0 || it.i >= originais.length || it.i <= anterior) throw new Error("A ordem dos parágrafos não confere com a versão aberta. Reabra o editor.");
+    if (!Number.isInteger(it.i) || it.i < 0 || it.i >= originais.length || usados.has(it.i)) throw new Error("O texto não confere com a versão aberta. Reabra o editor.");
     usados.add(it.i);
-    anterior = it.i;
+    ordem.push(it.i);
   }
+  if (!usados.size) throw new Error("O contrato precisa manter ao menos um parágrafo original.");
   originais.forEach((p, i) => {
     if (p.fixo && !usados.has(i)) throw new Error("Parágrafos de tabela (dados bancários) não podem ser removidos.");
   });
 
-  const resumo: ResumoEdicao = { alterados: 0, incluidos: 0, removidos: originais.length - usados.size };
-  const trocas = new Map<number, string>();
-  const incluirApos = new Map<number, string[]>();
-  let ultimo = -1;
-  const pendentesNoInicio: string[] = [];
+  const resumo: ResumoEdicao = { alterados: 0, incluidos: 0, removidos: originais.length - usados.size, movidos: movidos(ordem).size };
+  const elementos = elementosDe(xml, originais);
+  const elementoDe = new Map(elementos.flatMap((e) => e.paragrafos.map((i) => [i, e] as const)));
+  const inicioCorpo = xml.indexOf("<w:body>") + "<w:body>".length;
+  // o que fica solto antes de cada elemento (marcadores) acompanha o elemento
+  const antesDe = new Map(elementos.map((e, k) => [e, xml.slice(k ? elementos[k - 1].fim : inicioCorpo, e.ini)]));
+
+  const novoTexto = new Map<number, string>();
   for (const it of itens) {
-    if (it.i === null) {
-      resumo.incluidos++;
-      const modelo = ultimo >= 0 ? originais[ultimo] : originais.find((_, k) => usados.has(k));
-      if (ultimo >= 0 && originais[ultimo].fixo) throw new Error("Não dá para incluir um parágrafo dentro da tabela.");
-      const novo = novoComEstiloDe(modelo?.xml ?? "<w:p/>", it.texto);
-      if (ultimo >= 0) incluirApos.set(ultimo, [...(incluirApos.get(ultimo) ?? []), novo]);
-      else pendentesNoInicio.push(novo);
-    } else {
-      ultimo = it.i;
-      if (it.texto !== originais[it.i].texto) {
-        resumo.alterados++;
-        trocas.set(it.i, reescrever(originais[it.i].xml, it.texto));
-      }
+    if (it.i !== null && it.texto !== originais[it.i].texto) {
+      resumo.alterados++;
+      novoTexto.set(it.i, it.texto);
     }
   }
+  const paragrafoFinal = (i: number) => (novoTexto.has(i) ? reescrever(originais[i].xml, novoTexto.get(i)!) : originais[i].xml);
+  const tabelaFinal = (e: Elemento) =>
+    [...e.paragrafos].reverse().reduce((acc, i) => acc.slice(0, originais[i].ini - e.ini) + paragrafoFinal(i) + acc.slice(originais[i].fim - e.ini), xml.slice(e.ini, e.fim));
 
-  // reconstrói o XML de trás para frente, para as posições não se deslocarem
-  let saida = xml;
-  for (let k = originais.length - 1; k >= 0; k--) {
-    const p = originais[k];
-    let novo: string;
-    if (!usados.has(k)) novo = "";
-    else novo = trocas.get(k) ?? p.xml;
-    novo += (incluirApos.get(k) ?? []).join("");
-    if (k === [...usados][0] && pendentesNoInicio.length) novo = pendentesNoInicio.join("") + novo;
-    saida = saida.slice(0, p.ini) + novo + saida.slice(p.fim);
+  const saida: string[] = [];
+  for (let k = 0; k < itens.length; k++) {
+    const it = itens[k];
+    if (it.i === null) {
+      resumo.incluidos++;
+      // copia o estilo indicado pela tela; sem indicação, o do vizinho que veio antes (ou depois)
+      const vizinho = [...itens.slice(0, k).reverse(), ...itens.slice(k + 1)].find((x) => x.i !== null);
+      const base = Number.isInteger(it.modelo) && originais[it.modelo!] ? originais[it.modelo!] : originais[vizinho!.i!];
+      saida.push(novoComEstiloDe(base.xml, it.texto));
+      continue;
+    }
+    const e = elementoDe.get(it.i)!;
+    if (!e.tabela) {
+      saida.push(antesDe.get(e)! + paragrafoFinal(it.i));
+      continue;
+    }
+    // a tabela entra de uma vez: os parágrafos dela têm de vir juntos e na ordem
+    const trecho = itens.slice(k, k + e.paragrafos.length);
+    if (trecho.length !== e.paragrafos.length || trecho.some((x, j) => x.i !== e.paragrafos[j])) throw new Error("Não dá para separar ou colocar texto no meio da tabela de dados bancários.");
+    saida.push(antesDe.get(e)! + tabelaFinal(e));
+    k += e.paragrafos.length - 1;
   }
-  if (usados.size === 0 && pendentesNoInicio.length) throw new Error("O contrato precisa manter ao menos um parágrafo original.");
 
-  zip.file("word/document.xml", saida);
+  zip.file("word/document.xml", xml.slice(0, inicioCorpo) + saida.join("") + xml.slice(elementos[elementos.length - 1].fim));
   const novoBuffer = zip.generate({ type: "nodebuffer", compression: "DEFLATE" });
   return { docx: novoBuffer, texto: paragrafosEditaveis(novoBuffer).map((p) => p.texto), resumo };
 }

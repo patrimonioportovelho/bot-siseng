@@ -7,6 +7,8 @@ import { TransacaoDetalhe } from "@/components/transacao-detalhe";
 import { GerarBoletosForm } from "@/components/gerar-boletos-form";
 import { MovimentacoesTransacaoLista } from "@/components/movimentacoes-transacao-lista";
 import { ContratoCV } from "@/components/contrato-cv";
+import { TransacaoHistorico } from "@/components/transacao-historico";
+import { historicoDaTransacao } from "@/lib/transacoes/historico";
 import { carregarContrato } from "@/lib/contratos/servico";
 import { MODELOS_CONTRATO, modeloDaTransacao } from "@/lib/contratos/modelos";
 import { acessosDaSessao, nivelEmModulos } from "@/lib/acessos";
@@ -99,6 +101,10 @@ export default async function TransacaoDetalhePage({
 
   if (!transacao) notFound();
   const modeloContrato = modeloDaTransacao(transacao);
+  const dadosContrato = modeloContrato ? await carregarContrato(transacao.id, modeloContrato) : null;
+  // o nome da aba já diz em que ponto o contrato está
+  const contratoAtual = dadosContrato?.contrato;
+  const rotuloContrato = !contratoAtual ? "Contrato" : contratoAtual.status === "em_edicao" ? (contratoAtual.versaoAtual ? `Contrato · minuta ${contratoAtual.versaoAtual}` : "Contrato · aberto") : `Contrato · ${contratoAtual.status}`;
 
   // Relatório de movimentações financeiras ligadas a esta transação
   // (Recebimentos e Despesas) — pedido do usuário: "acompanhamento mais
@@ -108,6 +114,8 @@ export default async function TransacaoDetalhePage({
     orderBy: [{ vencimento: "asc" }, { created_at: "asc" }],
     include: { categorias_financeiras: { select: { nome: true } }, parceiros: { select: { nome: true } } }
   });
+
+  const historico = await historicoDaTransacao(id, movimentacoesDaTransacao.map((m) => m.id));
 
   // Honorário no Financeiro: Recebimentos da categoria do honorário deste
   // contrato (ver lib/financeiro/honorario-lancado.ts) — sem consulta extra.
@@ -278,23 +286,6 @@ export default async function TransacaoDetalhePage({
         </div>
       )}
 
-      <div className="flex items-center gap-2 mb-1">
-        <div className="text-sm font-bold text-gray-800">{transacao.imoveis?.endereco ?? "Imóvel sem endereço"}</div>
-        <span className="text-[11px] font-semibold text-primary bg-primary/10 rounded-full px-2 py-0.5">
-          Id: {transacao.id_legado ?? transacao.id}
-        </span>
-      </div>
-      <div className="text-xs text-gray-500 mb-0.5">
-        {transacao.tipo}
-        {nomesProprietarios && <> · Proprietário{proprietarios.length > 1 ? "s" : ""}: {nomesProprietarios}</>}
-        {nomesInteressados && <> · Interessado{interessados.length > 1 ? "s" : ""}: {nomesInteressados}</>}
-      </div>
-      <div className="text-xs text-gray-400 mb-4">
-        Cadastro: {formatDataCalendario(transacao.data_cadastro)}
-        {" · "}Assinatura: {transacao.data_assinatura ? formatDataCalendario(transacao.data_assinatura) : "não informada"}
-        {" · "}Valor: {formatMoeda(transacao.valor_transacao)}
-      </div>
-
       {resumoHon.situacao === "nao_lancado" && (
         <div className="bg-red-50 border border-red-200 text-red-700 text-xs rounded-lg px-3 py-2 mb-4">
           <span className="font-semibold">Honorário ainda não lançado no Financeiro.</span> Contrato assinado em{" "}
@@ -360,37 +351,43 @@ export default async function TransacaoDetalhePage({
         extrasIniciais={extrasIniciais}
         action={atualizarTransacaoAction}
         alternarBoletoEmitidoAction={alternarBoletoEmitidoAction}
+        endereco={transacao.imoveis?.endereco ?? ""}
+        abaInicial={boletos === "1" ? "financeiro" : null}
+        totalMovimentacoes={movimentacoesDaTransacao.length}
+        financeiro={
+          <>
+            {/* gerar o boleto e já conferir na lista logo abaixo */}
+            {ehLocacaoComOuSemAdm && (
+              <GerarBoletosForm
+                transacao={{
+                  id: transacao.id,
+                  status: transacao.status,
+                  valor_transacao: transacao.valor_transacao,
+                  valor_caucao: transacao.valor_caucao,
+                  dia_vencimento: transacao.dia_vencimento,
+                  data_assinatura: transacao.data_assinatura
+                }}
+                categorias={categoriasRecebimento}
+                mesesJaGerados={mesesJaGerados}
+                action={gerarBoletosAction}
+              />
+            )}
+            <MovimentacoesTransacaoLista movimentacoes={movimentacoesDaTransacao} />
+          </>
+        }
+        contratoRotulo={rotuloContrato}
+        contrato={
+          dadosContrato && modeloContrato ? (
+            <ContratoCV
+              transacaoId={transacao.id}
+              dados={dadosContrato}
+              podeEditar={!!session && nivelEmModulos(acessosDaSessao(session), [MODELOS_CONTRATO[modeloContrato].modulo]) === "editar"}
+            />
+          ) : null
+        }
+        historico={<TransacaoHistorico itens={historico} />}
       />
 
-      {/* Fica logo acima do relatório de Movimentações — faz sentido gerar
-          o boleto e já conferir/acompanhar ele na lista logo abaixo. */}
-      {ehLocacaoComOuSemAdm && (
-        <div className="mt-5">
-          <GerarBoletosForm
-            transacao={{
-              id: transacao.id,
-              status: transacao.status,
-              valor_transacao: transacao.valor_transacao,
-              valor_caucao: transacao.valor_caucao,
-              dia_vencimento: transacao.dia_vencimento,
-              data_assinatura: transacao.data_assinatura
-            }}
-            categorias={categoriasRecebimento}
-            mesesJaGerados={mesesJaGerados}
-            action={gerarBoletosAction}
-          />
-        </div>
-      )}
-
-      <MovimentacoesTransacaoLista movimentacoes={movimentacoesDaTransacao} />
-
-      {modeloContrato && (
-        <ContratoCV
-          transacaoId={transacao.id}
-          dados={await carregarContrato(transacao.id, modeloContrato)}
-          podeEditar={!!session && nivelEmModulos(acessosDaSessao(session), [MODELOS_CONTRATO[modeloContrato].modulo]) === "editar"}
-        />
-      )}
     </div>
   );
 }

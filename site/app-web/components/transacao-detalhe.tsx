@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { TransacaoForm, type ComissaoExtra } from "@/components/transacao-form";
 import { PainelLateral } from "@/components/painel-lateral";
@@ -94,6 +94,7 @@ type TransacaoParaVisualizar = {
   observacao: string | null;
   pasta_url: string | null;
   boleto_emitido: boolean;
+  eh_administracao: boolean | null;
 };
 
 // Rótulo em cima (cinza claro), valor embaixo — mesmo padrão já usado no
@@ -101,12 +102,26 @@ type TransacaoParaVisualizar = {
 // conferência somente-leitura.
 function Campo({ label, valor }: { label: string; valor: React.ReactNode }) {
   return (
-    <div>
-      <div className="text-[11px] text-gray-400">{label}</div>
-      <div className="text-xs text-gray-800 mt-0.5">{valor}</div>
+    <div className="bg-gray-50 rounded-lg px-3 py-2 min-w-0">
+      <div className="text-[11px] text-gray-500">{label}</div>
+      <div className="text-xs text-gray-800 mt-0.5 font-medium break-words">{valor}</div>
     </div>
   );
 }
+
+function Secao({ titulo, subtitulo, children }: { titulo: string; subtitulo?: string; children: React.ReactNode }) {
+  return (
+    <div className="bg-white border border-gray-200 rounded-xl p-5">
+      <div className="border-l-[3px] border-amber-400 pl-3 mb-4">
+        <div className="text-sm font-bold text-primary">{titulo}</div>
+        {subtitulo && <div className="text-xs text-gray-500">{subtitulo}</div>}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+export type AbaTransacao = "informacoes" | "comissionamento" | "financeiro" | "contrato" | "historico";
 
 function LinkNovaAba({ href, children }: { href: string; children: React.ReactNode }) {
   return (
@@ -144,6 +159,7 @@ function BotaoPainel({
 export function TransacaoDetalhe({
   transacao,
   lojaNome,
+  endereco,
   imovelInfo,
   administracaoInfo,
   proprietarios,
@@ -163,10 +179,17 @@ export function TransacaoDetalhe({
   condicoesIniciais,
   extrasIniciais,
   action,
-  alternarBoletoEmitidoAction
+  alternarBoletoEmitidoAction,
+  financeiro,
+  contrato,
+  contratoRotulo,
+  historico,
+  totalMovimentacoes,
+  abaInicial
 }: {
   transacao: TransacaoParaVisualizar;
   lojaNome: string;
+  endereco: string;
   imovelInfo: { id: string; label: string } | null;
   administracaoInfo: { id: string; label: string } | null;
   proprietarios: PessoaLink[];
@@ -187,8 +210,17 @@ export function TransacaoDetalhe({
   extrasIniciais: ComissaoExtra[];
   action: (prevState: unknown, formData: FormData) => Promise<{ erro: string } | undefined | void>;
   alternarBoletoEmitidoAction: (formData: FormData) => void;
+  // conteúdo das outras abas, montado na página (no servidor)
+  financeiro: React.ReactNode;
+  contrato: React.ReactNode;
+  contratoRotulo: string;
+  historico: React.ReactNode;
+  totalMovimentacoes: number;
+  // aba pedida pela URL (ex.: depois de gerar boletos)
+  abaInicial: AbaTransacao | null;
 }) {
   const [editando, setEditando] = useState(false);
+  const [aba, setAba] = useState<AbaTransacao>(abaInicial ?? "informacoes");
   const [painel, setPainel] = useState<{ href: string; titulo: string } | null>(null);
 
   function abrirPainel(href: string, titulo: string) {
@@ -198,9 +230,32 @@ export function TransacaoDetalhe({
   const t = transacao;
   const eLocacao = t.tipo === "Locação";
 
+  // lembra a aba em que a pessoa estava nesta transação (só neste navegador)
+  const chaveAba = `sis-aba-transacao-${t.id}`;
+  useEffect(() => {
+    if (abaInicial) {
+      setAba(abaInicial);
+      return;
+    }
+    try {
+      const salva = window.sessionStorage.getItem(chaveAba) as AbaTransacao | null;
+      if (salva) setAba(salva);
+    } catch {
+      // sem armazenamento: fica na primeira aba
+    }
+  }, [chaveAba, abaInicial]);
+  function escolher(a: AbaTransacao) {
+    setAba(a);
+    try {
+      window.sessionStorage.setItem(chaveAba, a);
+    } catch {
+      // ignora
+    }
+  }
+
   if (editando) {
     return (
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-3 mb-5">
         <div className="flex items-center justify-between">
           <div className="text-sm font-bold text-gray-800">Editando transação</div>
           <button
@@ -224,6 +279,10 @@ export function TransacaoDetalhe({
           extrasIniciais={extrasIniciais}
           action={action}
         />
+        <div className="hidden">
+          {financeiro}
+          {contrato}
+        </div>
       </div>
     );
   }
@@ -235,37 +294,89 @@ export function TransacaoDetalhe({
   const valorCorretorContraparteRS = restanteRateioRS * (Number(t.porc_corretor_contraparte ?? 0) || 0);
   const valorImobiliariaRS = restanteRateioRS * (Number(t.porc_imobiliaria ?? 0) || 0);
 
+  const abas: { id: AbaTransacao; rotulo: string }[] = [
+    { id: "informacoes", rotulo: "Informações" },
+    { id: "comissionamento", rotulo: "Comissionamento" },
+    { id: "financeiro", rotulo: totalMovimentacoes ? `Financeiro (${totalMovimentacoes})` : "Financeiro" },
+    ...(contrato ? [{ id: "contrato" as const, rotulo: contratoRotulo }] : []),
+    { id: "historico", rotulo: "Histórico" }
+  ];
+  const abaAtiva = abas.some((a) => a.id === aba) ? aba : "informacoes";
+  const painelDaAba = (id: AbaTransacao) => (abaAtiva === id ? "flex flex-col gap-4" : "hidden");
+  const tipoLegivel = !eLocacao ? t.tipo : t.eh_administracao === false ? "Locação sem administração" : t.eh_administracao || administracaoInfo ? "Locação com administração" : "Locação";
+
   return (
-    <div className="flex flex-col gap-5">
-      <div className="bg-white border border-gray-200 rounded-xl p-4">
-        <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
-          <div className="text-sm font-bold text-gray-800">Identificação</div>
-          <div className="flex items-center gap-2">
-            {eLocacao && t.forma_pagamento === "Boleto" && (
-              <form action={alternarBoletoEmitidoAction}>
-                <input type="hidden" name="transacaoId" value={t.id} />
-                <button
-                  type="submit"
-                  className={`text-xs rounded-lg px-3 py-1.5 font-semibold border ${
-                    t.boleto_emitido
-                      ? "bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100"
-                      : "bg-white text-gray-600 border-gray-300 hover:bg-gray-50"
-                  }`}
-                  title="Marca se o boleto deste mês já foi gerado e enviado"
-                >
-                  {t.boleto_emitido ? "● Boleto emitido" : "○ Marcar boleto emitido"}
-                </button>
-              </form>
-            )}
-            <button
-              type="button"
-              onClick={() => setEditando(true)}
-              className="text-xs bg-primary text-white rounded-lg px-3 py-1.5 font-semibold"
-            >
-              Editar
-            </button>
+    <div className="flex flex-col gap-4">
+      {/* Resumo sempre à vista + abas */}
+      <div className="bg-white border border-gray-200 rounded-xl">
+        <div className="p-5 pb-4">
+          <div className="flex items-start justify-between gap-3 flex-wrap">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="text-lg font-bold text-gray-900">{endereco || "Imóvel sem endereço"}</h2>
+                <span className="text-[11px] font-semibold text-primary bg-primary/10 rounded-full px-2.5 py-0.5">{tipoLegivel}</span>
+              </div>
+              <div className="text-xs text-gray-500 mt-0.5">
+                {proprietarios.length > 0 && (
+                  <>
+                    Proprietário{proprietarios.length > 1 ? "s" : ""}: {proprietarios.map((p) => p.nome).join(", ")}
+                  </>
+                )}
+                {interessados.length > 0 && (
+                  <>
+                    {" "}
+                    · Interessado{interessados.length > 1 ? "s" : ""}: {interessados.map((c) => c.nome).join(", ")}
+                  </>
+                )}
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              {eLocacao && t.forma_pagamento === "Boleto" && (
+                <form action={alternarBoletoEmitidoAction}>
+                  <input type="hidden" name="transacaoId" value={t.id} />
+                  <button
+                    type="submit"
+                    className={`text-xs rounded-lg px-3 py-1.5 font-semibold border ${
+                      t.boleto_emitido ? "bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100" : "bg-white text-gray-600 border-gray-300 hover:bg-gray-50"
+                    }`}
+                    title="Marca se o boleto deste mês já foi gerado e enviado"
+                  >
+                    {t.boleto_emitido ? "● Boleto emitido" : "○ Marcar boleto emitido"}
+                  </button>
+                </form>
+              )}
+              <button type="button" onClick={() => setEditando(true)} className="text-xs bg-primary text-white rounded-lg px-4 py-2 font-semibold">
+                Editar
+              </button>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6 mt-4">
+            <Campo label="Id" valor={t.id_legado ?? t.id} />
+            <Campo label="Status" valor={t.status || "—"} />
+            <Campo label="Cadastro" valor={formatDataCalendario(t.data_cadastro)} />
+            <Campo label="Assinatura" valor={t.data_assinatura ? formatDataCalendario(t.data_assinatura) : "Não informada"} />
+            <Campo label={eLocacao ? "Aluguel" : "Valor da venda"} valor={formatMoeda(t.valor_transacao)} />
+            <Campo label="Loja" valor={lojaNome || "—"} />
           </div>
         </div>
+        <div role="tablist" className="flex gap-1 overflow-x-auto border-t border-gray-200 px-3">
+          {abas.map((a) => (
+            <button
+              key={a.id}
+              type="button"
+              role="tab"
+              aria-selected={abaAtiva === a.id}
+              onClick={() => escolher(a.id)}
+              className={`text-xs whitespace-nowrap px-3 py-3 border-b-2 ${abaAtiva === a.id ? "border-primary text-primary font-semibold" : "border-transparent text-gray-500 hover:text-gray-800"}`}
+            >
+              {a.rotulo}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className={painelDaAba("informacoes")}>
+      <Secao titulo="Identificação" subtitulo="Tipo, loja, situação e pasta">
         <div className="grid grid-cols-1 gap-2 md:grid-cols-3 md:gap-4">
           <Campo label="Tipo de transação" valor={t.tipo} />
           <Campo label="Loja" valor={lojaNome || "—"} />
@@ -276,10 +387,9 @@ export function TransacaoDetalhe({
             valor={t.pasta_url ? <LinkNovaAba href={t.pasta_url}>Abrir pasta →</LinkNovaAba> : "—"}
           />
         </div>
-      </div>
+      </Secao>
 
-      <div className="bg-white border border-gray-200 rounded-xl p-4">
-        <div className="text-sm font-bold text-gray-800 mb-3">Vínculo</div>
+      <Secao titulo="Vínculo" subtitulo="Imóvel e partes (clique para conferir sem sair da tela)">
         <div className="grid grid-cols-1 gap-2 md:grid-cols-2 md:gap-4">
           <Campo
             label={administracaoInfo ? "Administração (status Ativo)" : "Imóvel"}
@@ -340,10 +450,9 @@ export function TransacaoDetalhe({
             }
           />
         </div>
-      </div>
+      </Secao>
 
-      <div className="bg-white border border-gray-200 rounded-xl p-4">
-        <div className="text-sm font-bold text-gray-800 mb-3">Datas e valor</div>
+      <Secao titulo="Datas e valor" subtitulo="Cadastro, assinatura, valor e prazos">
         <div className="grid grid-cols-1 gap-2 md:grid-cols-3 md:gap-4">
           <Campo label="Data do cadastro" valor={formatDataCalendario(t.data_cadastro)} />
           <Campo
@@ -355,11 +464,10 @@ export function TransacaoDetalhe({
           {eLocacao && <Campo label="Tempo de contrato (meses)" valor={t.prazo_contrato_meses ?? "—"} />}
           {eLocacao && <Campo label="Data de vencimento (fim do contrato)" valor={formatDataCalendario(t.data_vencimento)} />}
         </div>
-      </div>
+      </Secao>
 
       {eLocacao && (
-        <div className="bg-white border border-gray-200 rounded-xl p-4">
-          <div className="text-sm font-bold text-gray-800 mb-3">Locação</div>
+        <Secao titulo="Locação" subtitulo="Finalidade, garantia, pagamento e encargos">
           <div className="grid grid-cols-1 gap-2 md:grid-cols-3 md:gap-4">
             <Campo label="Finalidade da locação" valor={t.finalidade_locacao || "—"} />
             <Campo label="Garantia" valor={t.garantia || "—"} />
@@ -438,12 +546,11 @@ export function TransacaoDetalhe({
               }
             />
           </div>
-        </div>
+        </Secao>
       )}
 
       {!eLocacao && (
-        <div className="bg-white border border-gray-200 rounded-xl p-4">
-          <div className="text-sm font-bold text-gray-800 mb-3">Compra e venda</div>
+        <Secao titulo="Compra e venda" subtitulo="Entrega das chaves e condições de pagamento">
           <div className="grid grid-cols-1 gap-2 md:grid-cols-2 md:gap-4 mb-3">
             <Campo label="Momento da entrega das chaves" valor={t.chave || "—"} />
           </div>
@@ -461,11 +568,13 @@ export function TransacaoDetalhe({
               ))}
             </div>
           )}
-        </div>
+        </Secao>
       )}
 
-      <div className="bg-white border border-gray-200 rounded-xl p-4">
-        <div className="text-sm font-bold text-gray-800 mb-3">Comissionamento</div>
+      </div>
+
+      <div className={painelDaAba("comissionamento")}>
+      <Secao titulo="Comissionamento" subtitulo="Corretores, percentuais e previsão de pagamento">
         <div className="grid grid-cols-1 gap-2 md:grid-cols-3 md:gap-4">
           <Campo label="Corretor do proprietário" valor={corretorProprietario || "—"} />
           <Campo label="Corretor da contraparte" valor={corretorContraparte || "—"} />
@@ -527,10 +636,12 @@ export function TransacaoDetalhe({
             </div>
           </div>
         )}
+      </Secao>
+
       </div>
 
-      <div className="bg-white border border-gray-200 rounded-xl p-4">
-        <div className="text-sm font-bold text-gray-800 mb-3">Vistoria</div>
+      <div className={painelDaAba("informacoes")}>
+      <Secao titulo="Vistoria" subtitulo="Se tem vistoria e o arquivo">
         <div className="grid grid-cols-1 gap-2 md:grid-cols-2 md:gap-4">
           <Campo label="Tem vistoria?" valor={t.tem_vistoria ? "Sim" : "Não"} />
           <Campo
@@ -538,12 +649,17 @@ export function TransacaoDetalhe({
             valor={t.arquivo_vistoria_url ? <LinkNovaAba href={t.arquivo_vistoria_url}>Abrir arquivo →</LinkNovaAba> : "—"}
           />
         </div>
+      </Secao>
+
+      <Secao titulo="Observação" subtitulo="Anotações da transação">
+        <p className="text-xs text-gray-800 whitespace-pre-wrap">{t.observacao || "—"}</p>
+      </Secao>
+
       </div>
 
-      <div className="bg-white border border-gray-200 rounded-xl p-4">
-        <div className="text-sm font-bold text-gray-800 mb-3">Observação</div>
-        <p className="text-xs text-gray-800 whitespace-pre-wrap">{t.observacao || "—"}</p>
-      </div>
+      <div className={painelDaAba("financeiro")}>{financeiro}</div>
+      {contrato && <div className={painelDaAba("contrato")}>{contrato}</div>}
+      <div className={painelDaAba("historico")}>{historico}</div>
 
       <PainelLateral
         aberto={painel !== null}

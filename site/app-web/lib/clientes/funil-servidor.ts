@@ -142,7 +142,7 @@ export async function carregarSinais(ids: string[] | null): Promise<Map<string, 
   };
   const marcarProcesso = (s: SinaisCliente, ladoDono: boolean, t: { id: string; tipo: string; status: string | null; andamento: string | null; data_vencimento: Date | null }) => {
     const elaborando = !!t.status?.startsWith(prefixoElaboracao);
-    if (t.tipo === "Locação" && (elaborando || locacaoRodando(t.tipo, t.status, t.data_vencimento))) processo(s, "locacao", elaborando ? "elaboração do contrato" : null);
+    if (t.tipo === "Locação" && (elaborando || locacaoRodando(t.tipo, t.status, t.data_vencimento))) processo(s, "locacao", contratoDe.get(t.id)?.status === "em_edicao" || contratoDe.get(t.id)?.status === "definitivo" ? pontoDaCompraVenda(t.id, t.status, null) : elaborando ? "elaboração do contrato" : null);
     if (t.tipo === "Compra e Venda" && (elaborando || (compraAssinada(t.tipo, t.status) && emCurso(t.andamento)))) processo(s, ladoDono ? "venda" : "compra", pontoDaCompraVenda(t.id, t.status, t.andamento));
   };
 

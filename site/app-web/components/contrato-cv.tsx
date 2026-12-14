@@ -16,6 +16,7 @@ import {
   salvarEdicaoAction
 } from "@/app/transacoes/[id]/contrato-actions";
 import { EditorDocumento } from "@/components/editor-contrato";
+import { MODELOS_CONTRATO } from "@/lib/contratos/modelos";
 
 const STATUS: Record<string, string> = {
   em_edicao: "Em edição",
@@ -81,6 +82,7 @@ const CAMPO = "w-full border border-gray-300 rounded-lg px-3 py-2 text-sm outlin
 export function ContratoCV({ transacaoId, dados, podeEditar }: { transacaoId: string; dados: ContratoTela; podeEditar: boolean }) {
   const router = useRouter();
   const c = dados.contrato;
+  const m = MODELOS_CONTRATO[dados.modelo];
   const emEdicao = c?.status === "em_edicao";
   const [pedido, setPedido] = useState<Pedido | null>(null);
   const [pin, setPin] = useState("");
@@ -163,17 +165,17 @@ export function ContratoCV({ transacaoId, dados, podeEditar }: { transacaoId: st
   }
 
   function cabecalho() {
-    return <h3 className="text-base font-bold text-gray-900 mb-2">Contrato de Compra e Venda</h3>;
+    return <h3 className="text-base font-bold text-gray-900 mb-2">{m.titulo}</h3>;
   }
 
   if (!c) {
     return (
       <section className="bg-white border border-gray-200 rounded-xl p-5 mt-6">
         {cabecalho()}
-        <p className="text-sm text-gray-600 mb-3">O contrato desta venda ainda não foi iniciado. Ao iniciar, cada geração, edição de texto, envio e o definitivo ficam registrados com o nome de quem fez, protegidos por PIN.</p>
+        <p className="text-sm text-gray-600 mb-3">O contrato desta {m.negocio} ainda não foi iniciado. Ao iniciar, cada geração, edição de texto, envio e o definitivo ficam registrados com o nome de quem fez, protegidos por PIN.</p>
         {listaConferencia(dados)}
         {podeEditar ? (
-          <button type="button" className={`${BTN_PRINCIPAL} mt-3`} onClick={() => pedir({ titulo: "Iniciar o contrato", texto: "Digite o seu PIN para abrir o controle do contrato desta venda.", confirmar: "Iniciar contrato", executar: (p) => abrirContratoAction(transacaoId, p) })}>
+          <button type="button" className={`${BTN_PRINCIPAL} mt-3`} onClick={() => pedir({ titulo: "Iniciar o contrato", texto: `Digite o seu PIN para abrir o controle do contrato desta ${m.negocio}.`, confirmar: "Iniciar contrato", executar: (p) => abrirContratoAction(transacaoId, p) })}>
             Iniciar contrato
           </button>
         ) : (
@@ -262,7 +264,7 @@ export function ContratoCV({ transacaoId, dados, podeEditar }: { transacaoId: st
       {podeEditar && (
         <div className="flex gap-2 flex-wrap items-center">
           {emEdicao && !ultima && (
-            <button type="button" className={BTN_PRINCIPAL} disabled={errosConf} onClick={() => pedir({ titulo: "Gerar a minuta", texto: "A minuta nasce do cadastro desta venda, com a faixa “NÃO VÁLIDA PARA ASSINATURA”. Depois dá para editar o texto dentro do sistema.", confirmar: "Gerar minuta", executar: (p) => gerarMinutaAction(transacaoId, c.id, p) })}>
+            <button type="button" className={BTN_PRINCIPAL} disabled={errosConf} onClick={() => pedir({ titulo: "Gerar a minuta", texto: "A minuta nasce do cadastro desta transação, com a faixa “NÃO VÁLIDA PARA ASSINATURA”. Depois dá para editar o texto dentro do sistema.", confirmar: "Gerar minuta", executar: (p) => gerarMinutaAction(transacaoId, c.id, p) })}>
               Gerar minuta
             </button>
           )}

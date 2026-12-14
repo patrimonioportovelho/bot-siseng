@@ -69,9 +69,10 @@ type ImagensCabecalho = { logo: PDFImage; marca: PDFImage } | null;
 async function imagensDoCabecalho(pdf: PDFDocument, docx: Buffer): Promise<ImagensCabecalho> {
   try {
     const zip = new PizZip(docx);
-    const cab = zip.file("word/header1.xml")?.asText() ?? "";
-    const rels = zip.file("word/_rels/header1.xml.rels")?.asText() ?? "";
-    if (!cab.includes("000E35")) return null;
+    const n = [1, 2, 3].find((k) => zip.file(`word/header${k}.xml`)?.asText().includes("000E35"));
+    if (!n) return null;
+    const cab = zip.file(`word/header${n}.xml`)!.asText();
+    const rels = zip.file(`word/_rels/header${n}.xml.rels`)?.asText() ?? "";
     const alvo = (id: string) => rels.match(new RegExp(`Id="${id}"[^>]*Target="([^"]+)"`))?.[1] ?? rels.match(new RegExp(`Target="([^"]+)"[^>]*Id="${id}"`))?.[1];
     const ids = [...cab.matchAll(/r:embed="(\w+)"/g)].map((m) => m[1]);
     const arq = (id?: string) => (id && alvo(id) ? zip.file(`word/${alvo(id)}`)?.asNodeBuffer() : undefined);

@@ -17,7 +17,7 @@ const RE_CLAUSULA = /^(\s*CL[ÁA]USULA\s+)(\d{1,3})(\s*[ªº]?)/i;
 // "5.1.", "9.4 ", "5.2.1)" no começo do parágrafo (valores como "12.500,00" não entram)
 const RE_ITEM = /^(\s*)(\d{1,3}(?:\.\d{1,3}){1,2})(?=[.)]?(?:\s|$)|\s*[–—-]\s)/;
 // onde as cláusulas acabam: data do contrato, linha de assinatura ou testemunhas
-const RE_FECHO = [/^\s*_{5,}/, /^\s*Testemunhas\b/i, /^[^,]{2,60}\/[A-Z]{2},\s*(\d|_)/];
+const RE_FECHO = [/^\s*_{5,}/, /^\s*Testemunhas\b/i, /^[^,]{2,60}\/[A-Z]{2},\s*(\d|_)/, /^\s*(E,?\s+)?por\s+estarem\b/i, /^[^,]{2,60}\/\s*Rond[ôo]nia\s*[-–]/i];
 
 export const ehClausula = (t: string) => RE_CLAUSULA.test(t);
 export const nivelDoItem = (t: string) => {

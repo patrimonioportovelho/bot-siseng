@@ -75,6 +75,10 @@ export const ENTIDADE_POR_DOCUMENTO: Record<TipoDocumento, GerarDocumentoParams[
 };
 
 export async function gerarDocumento(params: GerarDocumentoParams): Promise<string> {
+  // Estes contratos têm fluxo próprio (PIN, versões, histórico de quem editou): não saem pelo gerador avulso.
+  if (params.tipoDocumento === "contrato_compra_venda" || params.tipoDocumento === "contrato_locacao_sem_administracao") {
+    throw new Error("Este contrato é gerado na própria transação (bloco “Contrato”), com PIN e histórico de quem editou.");
+  }
   const { tipoDocumento, entidadeTipo, entidadeId, usuarioId } = params;
 
   try {
@@ -778,12 +782,13 @@ async function montarDadosTransacao(
       // TextoFinalidadeLocacao sozinho ("Residencial") não encaixa na frase.
       FinalidadeUso: finalidadeUsoTexto(t.finalidade_locacao),
       PrazoContrato: t.prazo_contrato_meses ?? "",
-      DataAssinatura: dataCurta(dataAssinaturaContrato),
+      // Sem administração (fluxo controlado): a data só existe depois de assinado, então antes disso sai em branco.
+      DataAssinatura: tipoDocumento === "contrato_locacao_sem_administracao" && !t.data_assinatura ? "____/____/______" : dataCurta(dataAssinaturaContrato),
       // Sem Data de vencimento cadastrada (transação nova do portal, antes do
       // administrativo informar a assinatura), calcula o término pelo prazo
       // a partir da data impressa em "Início" — mesma conta do formulário do
       // administrativo (assinatura + meses). Sem prazo, fica em branco.
-      DataVencimento: dataCurta(t.data_vencimento ?? terminoPeloPrazo(dataAssinaturaContrato, t.prazo_contrato_meses)),
+      DataVencimento: tipoDocumento === "contrato_locacao_sem_administracao" && !t.data_assinatura && !t.data_vencimento ? "____/____/______" : dataCurta(t.data_vencimento ?? terminoPeloPrazo(dataAssinaturaContrato, t.prazo_contrato_meses)),
       ValorTransacao: numero(t.valor_transacao),
       DiaVencimento: t.dia_vencimento ?? "",
       FormaPagamento: t.forma_pagamento ?? "",
@@ -792,7 +797,7 @@ async function montarDadosTransacao(
       ValorCaucao: t.valor_caucao != null ? numero(t.valor_caucao) : "",
       PgCaucao: t.pg_caucao ?? "",
       Loja: t.lojas.nome,
-      DataAssinaturaExtenso: dataPorExtenso(dataAssinaturaContrato),
+      DataAssinaturaExtenso: tipoDocumento === "contrato_locacao_sem_administracao" && !t.data_assinatura ? "____ de ____________________ de ______" : dataPorExtenso(dataAssinaturaContrato),
       // Rodapé: identificador da transação e, se vinculada a uma
       // administração, o identificador dela também.
       IdTransacao: idTransacao,
@@ -1377,14 +1382,14 @@ async function montarDadosMovimentacao(
   };
 }
 
-// Contrato de Compra e Venda controlado (lib/contratos): as três etapas separadas, para o fluxo poder retocar o .docx
-// (faixa de minuta, ajustes, linha de verificação) antes de converter para PDF e guardar.
-export async function montarDadosContratoCompraVenda(transacaoId: string): Promise<Record<string, unknown>> {
-  return montarDadosTransacao("contrato_compra_venda", transacaoId);
+// Contratos controlados (lib/contratos): as etapas separadas, para o fluxo poder retocar o .docx (faixa de minuta,
+// linha de verificação) antes de converter para PDF e guardar.
+export async function montarDadosContrato(tipoDocumento: "contrato_compra_venda" | "contrato_locacao_sem_administracao", transacaoId: string): Promise<Record<string, unknown>> {
+  return montarDadosTransacao(tipoDocumento, transacaoId);
 }
 
-export async function preencherContratoCompraVenda(dados: Record<string, unknown>): Promise<Buffer> {
-  return preencherTemplate(ARQUIVO_TEMPLATE.contrato_compra_venda, dados);
+export async function preencherContrato(tipoDocumento: "contrato_compra_venda" | "contrato_locacao_sem_administracao", dados: Record<string, unknown>): Promise<Buffer> {
+  return preencherTemplate(ARQUIVO_TEMPLATE[tipoDocumento], dados);
 }
 
 export async function converterSeConfigurado(docx: Buffer): Promise<{ buffer: Buffer; extensao: "pdf" | "docx" }> {

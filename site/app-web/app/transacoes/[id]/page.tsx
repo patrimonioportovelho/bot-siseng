@@ -8,6 +8,7 @@ import { GerarBoletosForm } from "@/components/gerar-boletos-form";
 import { MovimentacoesTransacaoLista } from "@/components/movimentacoes-transacao-lista";
 import { ContratoCV } from "@/components/contrato-cv";
 import { carregarContrato } from "@/lib/contratos/servico";
+import { MODELOS_CONTRATO, modeloDaTransacao } from "@/lib/contratos/modelos";
 import { acessosDaSessao, nivelEmModulos } from "@/lib/acessos";
 import { formatDataCalendario, formatMoeda, formatPercentual, formatValorEditavel, statusCancelado } from "@/lib/format";
 import { categoriaHonorarioDoTipo, resumoHonorario } from "@/lib/financeiro/honorario-lancado";
@@ -97,6 +98,7 @@ export default async function TransacaoDetalhePage({
   ]);
 
   if (!transacao) notFound();
+  const modeloContrato = modeloDaTransacao(transacao);
 
   // Relatório de movimentações financeiras ligadas a esta transação
   // (Recebimentos e Despesas) — pedido do usuário: "acompanhamento mais
@@ -382,11 +384,11 @@ export default async function TransacaoDetalhePage({
 
       <MovimentacoesTransacaoLista movimentacoes={movimentacoesDaTransacao} />
 
-      {transacao.tipo === "Compra e Venda" && (
+      {modeloContrato && (
         <ContratoCV
           transacaoId={transacao.id}
-          dados={await carregarContrato(transacao.id)}
-          podeEditar={!!session && nivelEmModulos(acessosDaSessao(session), ["compra_venda"]) === "editar"}
+          dados={await carregarContrato(transacao.id, modeloContrato)}
+          podeEditar={!!session && nivelEmModulos(acessosDaSessao(session), [MODELOS_CONTRATO[modeloContrato].modulo]) === "editar"}
         />
       )}
     </div>

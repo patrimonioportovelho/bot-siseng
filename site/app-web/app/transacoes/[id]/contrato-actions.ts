@@ -3,19 +3,26 @@
 import { revalidatePath } from "next/cache";
 import { requireAdminSession, requireEdicao, logAlteracao } from "@/lib/auth";
 import * as svc from "@/lib/contratos/servico";
+import { prisma } from "@/lib/prisma";
+import { MODELOS_CONTRATO, modeloDaTransacao } from "@/lib/contratos/modelos";
 
-// Ações do bloco "Contrato" da transação de Compra e Venda. Cada uma exige edição em Compra e Venda e o PIN de quem
+// Ações do bloco "Contrato" da transação (compra e venda ou locação sem administração). Cada uma exige edição no módulo do
+// contrato (Compra e Venda ou Locação) e o PIN de quem
 // age (conferido dentro do serviço). Em produção o Next mascara erros lançados, então tudo volta como { ok, erro }.
 type R<T = object> = ({ ok: true } & T) | { ok: false; erro: string };
 
-async function ator() {
-  const s = await requireEdicao("compra_venda");
+// O módulo sai do próprio contrato (ou da transação, ao iniciar) — nunca de algo informado pela tela.
+async function ator(alvo: { transacaoId: string; contratoId?: string }) {
+  const c = alvo.contratoId ? await prisma.contratos_cv.findUnique({ where: { id: alvo.contratoId }, select: { transacao_id: true } }) : null;
+  const t = await prisma.transacoes.findUnique({ where: { id: c?.transacao_id ?? alvo.transacaoId }, select: { tipo: true, eh_administracao: true } });
+  const modelo = t ? modeloDaTransacao(t) : null;
+  const s = await requireEdicao(MODELOS_CONTRATO[modelo ?? "compra_venda"].modulo);
   return { parceiroId: s.parceiroId, nome: s.nome };
 }
 
-async function rodar<T extends object>(transacaoId: string, acao: string, fn: (a: svc.Ator) => Promise<R<T>>): Promise<R<T>> {
+async function rodar<T extends object>(transacaoId: string, acao: string, fn: (a: svc.Ator) => Promise<R<T>>, contratoId?: string): Promise<R<T>> {
   try {
-    const a = await ator();
+    const a = await ator({ transacaoId, contratoId });
     const r = await fn(a);
     if (r.ok) {
       revalidatePath(`/transacoes/${transacaoId}`);
@@ -33,10 +40,10 @@ export async function abrirContratoAction(transacaoId: string, pin: string) {
   return rodar(transacaoId, "abrir", (a) => svc.abrirContrato(a, transacaoId, pin));
 }
 export async function gerarMinutaAction(transacaoId: string, contratoId: string, pin: string) {
-  return rodar(transacaoId, "minuta", (a) => svc.gerarMinutaDoCadastro(a, contratoId, pin));
+  return rodar(transacaoId, "minuta", (a) => svc.gerarMinutaDoCadastro(a, contratoId, pin), contratoId);
 }
 export async function salvarEdicaoAction(transacaoId: string, contratoId: string, baseNumero: number, itens: svc.ItemEditado[], pin: string) {
-  return rodar(transacaoId, "editar_texto", (a) => svc.salvarEdicao(a, contratoId, baseNumero, itens, pin));
+  return rodar(transacaoId, "editar_texto", (a) => svc.salvarEdicao(a, contratoId, baseNumero, itens, pin), contratoId);
 }
 // Só leitura do texto de uma versão (para o editor); quem pode ver a transação pode ler.
 export async function lerTextoAction(contratoId: string, versaoId: string) {
@@ -49,10 +56,10 @@ export async function lerTextoAction(contratoId: string, versaoId: string) {
   }
 }
 export async function gerarDefinitivoAction(transacaoId: string, contratoId: string, pin: string) {
-  return rodar(transacaoId, "definitivo", (a) => svc.gerarDefinitivo(a, contratoId, pin));
+  return rodar(transacaoId, "definitivo", (a) => svc.gerarDefinitivo(a, contratoId, pin), contratoId);
 }
 export async function abrirVersaoAction(transacaoId: string, contratoId: string, versaoId: string, formato: "docx" | "pdf") {
-  return rodar(transacaoId, "ver", (a) => svc.abrirVersao(a, contratoId, versaoId, formato));
+  return rodar(transacaoId, "ver", (a) => svc.abrirVersao(a, contratoId, versaoId, formato), contratoId);
 }
 export async function enviarVersaoAction(
   transacaoId: string,
@@ -60,14 +67,14 @@ export async function enviarVersaoAction(
   d: { versaoId: string; tipo: "cliente" | "corretor"; id: string; canal: "whatsapp" | "email" },
   pin: string
 ) {
-  return rodar(transacaoId, "enviar", (a) => svc.enviarVersao(a, contratoId, d, pin));
+  return rodar(transacaoId, "enviar", (a) => svc.enviarVersao(a, contratoId, d, pin), contratoId);
 }
 export async function reabrirContratoAction(transacaoId: string, contratoId: string, motivo: string, pin: string) {
-  return rodar(transacaoId, "reabrir", (a) => svc.reabrir(a, contratoId, motivo, pin));
+  return rodar(transacaoId, "reabrir", (a) => svc.reabrir(a, contratoId, motivo, pin), contratoId);
 }
 export async function cancelarContratoAction(transacaoId: string, contratoId: string, motivo: string, pin: string) {
-  return rodar(transacaoId, "cancelar", (a) => svc.cancelar(a, contratoId, motivo, pin));
+  return rodar(transacaoId, "cancelar", (a) => svc.cancelar(a, contratoId, motivo, pin), contratoId);
 }
 export async function marcarAssinadoAction(transacaoId: string, contratoId: string, data: string, obs: string, pin: string) {
-  return rodar(transacaoId, "assinado", (a) => svc.marcarAssinado(a, contratoId, data, obs, pin));
+  return rodar(transacaoId, "assinado", (a) => svc.marcarAssinado(a, contratoId, data, obs, pin), contratoId);
 }

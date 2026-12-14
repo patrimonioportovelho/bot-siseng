@@ -1,13 +1,14 @@
 import { prisma } from "@/lib/prisma";
 import { formatMoeda } from "@/lib/format";
+import type { ModeloContrato } from "@/lib/contratos/modelos";
 
-// Conferência assistida do contrato de Compra e Venda: o que está faltando ou estranho nos dados da transação antes de
+// Conferência assistida dos contratos controlados: o que está faltando ou estranho nos dados da transação antes de
 // gerar. "erro" impede gerar minuta e contrato; "aviso" só chama atenção (dá para seguir).
 export type ItemConferencia = { nivel: "erro" | "aviso" | "ok"; texto: string };
 
 const vazio = (v: string | null | undefined) => !v || !v.trim();
 
-export async function conferirContratoCV(transacaoId: string): Promise<{ itens: ItemConferencia[]; erros: number }> {
+async function conferirCompraVenda(transacaoId: string): Promise<{ itens: ItemConferencia[]; erros: number }> {
   const t = await prisma.transacoes.findUnique({
     where: { id: transacaoId },
     select: {
@@ -74,4 +75,57 @@ export async function conferirContratoCV(transacaoId: string): Promise<{ itens: 
   const erros = itens.filter((i) => i.nivel === "erro").length;
   if (itens.length === 0 || (erros === 0 && itens.every((i) => i.nivel !== "aviso"))) ok("Tudo conferido: nenhum ponto de atenção.");
   return { itens, erros };
+}
+
+// Locação sem administração.
+async function conferirLocacao(transacaoId: string): Promise<{ itens: ItemConferencia[]; erros: number }> {
+  const pessoa = { select: { clientes: { select: { nome: true, cpf: true, cnpj: true, tipo_cliente: true, estado_civil: true, endereco: true, email: true } } }, orderBy: { ordem: "asc" as const } };
+  const t = await prisma.transacoes.findUnique({
+    where: { id: transacaoId },
+    select: {
+      valor_transacao: true,
+      prazo_contrato_meses: true,
+      dia_vencimento: true,
+      forma_pagamento: true,
+      finalidade_locacao: true,
+      garantia: true,
+      valor_caucao: true,
+      imoveis: { select: { endereco: true, inscricao: true, matricula: true, imoveis_proprietarios: pessoa } },
+      transacoes_contrapartes: pessoa
+    }
+  });
+  const itens: ItemConferencia[] = [];
+  const erro = (texto: string) => itens.push({ nivel: "erro", texto });
+  const aviso = (texto: string) => itens.push({ nivel: "aviso", texto });
+  if (!t) return { itens: [{ nivel: "erro", texto: "Transação não encontrada." }], erros: 1 };
+
+  const locadores = t.imoveis?.imoveis_proprietarios.map((v) => v.clientes) ?? [];
+  const locatarios = t.transacoes_contrapartes.map((v) => v.clientes);
+  if (!t.imoveis) erro("A transação não tem imóvel.");
+  if (!locadores.length) erro("O imóvel não tem nenhum locador (proprietário) cadastrado.");
+  if (!locatarios.length) erro("A transação não tem nenhum locatário (cliente interessado).");
+  if (Number(t.valor_transacao) <= 0) erro("O valor do aluguel não foi informado.");
+  if (!t.prazo_contrato_meses) erro("Informe o prazo da locação em meses.");
+  if (!t.dia_vencimento) erro("Informe o dia de vencimento do aluguel.");
+
+  for (const c of [...locadores.map((c) => ({ ...c, papel: "Locador" })), ...locatarios.map((c) => ({ ...c, papel: "Locatário" }))]) {
+    if (vazio(c.cpf) && vazio(c.cnpj)) erro(`${c.papel} ${c.nome}: falta CPF/CNPJ.`);
+    if (c.tipo_cliente !== "Pessoa Jurídica" && vazio(c.estado_civil)) aviso(`${c.papel} ${c.nome}: falta o estado civil.`);
+    if (vazio(c.endereco)) aviso(`${c.papel} ${c.nome}: falta o endereço.`);
+    if (vazio(c.email)) aviso(`${c.papel} ${c.nome}: falta o e-mail.`);
+  }
+  if (t.imoveis && vazio(t.imoveis.endereco)) aviso("O imóvel está sem endereço.");
+  if (t.imoveis && vazio(t.imoveis.matricula) && vazio(t.imoveis.inscricao)) aviso("O imóvel está sem matrícula e sem inscrição municipal.");
+  if (vazio(t.garantia)) aviso("A garantia da locação não foi informada.");
+  else if (/cau[cç]/i.test(t.garantia!) && !Number(t.valor_caucao ?? 0)) aviso("A garantia é caução, mas o valor da caução está em branco.");
+  if (vazio(t.forma_pagamento)) aviso("A forma de pagamento não foi informada.");
+  if (vazio(t.finalidade_locacao)) aviso("A finalidade da locação (residencial ou comercial) não foi informada.");
+  aviso("Campo 13 do modelo tem texto fixo (descrição de um imóvel e condição de 12 meses): confira em “Editar texto”.");
+  aviso("Os medidores de energia e água saem em branco na locação sem administração: preencha em “Editar texto”.");
+
+  return { itens, erros: itens.filter((i) => i.nivel === "erro").length };
+}
+
+export async function conferirContrato(modelo: ModeloContrato, transacaoId: string) {
+  return modelo === "compra_venda" ? conferirCompraVenda(transacaoId) : conferirLocacao(transacaoId);
 }

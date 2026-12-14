@@ -1,17 +1,18 @@
 import { prisma } from "@/lib/prisma";
 import { enviarEmail } from "@/lib/email";
 import { formatMoeda } from "@/lib/format";
-import { montarDadosContratoCompraVenda, preencherContratoCompraVenda, converterSeConfigurado } from "@/lib/documentos/gerar";
+import { montarDadosContrato, preencherContrato, converterSeConfigurado } from "@/lib/documentos/gerar";
+import { MODELOS_CONTRATO, modeloDaTransacao, type ModeloContrato } from "@/lib/contratos/modelos";
 import { baixarDocumentoGerado, criarUrlAssinadaDocumentoGerado, subirDocumentoGerado } from "@/lib/supabase-admin";
 import { numeroWhatsapp } from "@/lib/whatsapp";
 import { verificarPin } from "@/lib/pin";
 import { jsonCanonico, novoEvento, sha256, verificarCadeia, type Ator } from "@/lib/contratos/cadeia";
-import { conferirContratoCV, type ItemConferencia } from "@/lib/contratos/conferencia";
+import { conferirContrato, type ItemConferencia } from "@/lib/contratos/conferencia";
 import { aplicarEdicao, paragrafosEditaveis, retocarContrato, type ItemEditado } from "@/lib/contratos/docx";
 import { docxParaPdf } from "@/lib/contratos/pdf";
 import { clausulasMudadas, itensMudados, semNumero } from "@/lib/contratos/blocos";
 
-// Fluxo controlado do Contrato de Compra e Venda no administrativo. Toda operação que muda algo exige o PIN de quem
+// Fluxo controlado dos contratos (compra e venda e locação sem administração) no administrativo. Toda operação que muda algo exige o PIN de quem
 // age e entra na linha do tempo encadeada. Quem pode agir é decidido nas ações (acesso de edição em Compra e Venda).
 //
 // Cada versão guarda o .docx (que é a base da próxima edição), o PDF, o texto de todos os parágrafos (para comparar
@@ -41,7 +42,22 @@ const ROTULOS: Record<string, string> = {
   DataAssinaturaExtenso: "Data do contrato",
   TextoAssinaturas: "Assinaturas das partes",
   TextoAssinaturasCorretores: "Assinaturas dos corretores",
-  IdTransacao: "Id da transação"
+  IdTransacao: "Id da transação",
+  TipoCliente: "Locador(es)",
+  TipoClienteCliente1: "Locatário(s)",
+  EnderecoImovel: "Endereço do imóvel",
+  TipoImovel: "Tipo do imóvel",
+  PrazoContrato: "Prazo (meses)",
+  DataAssinatura: "Início da locação",
+  DataVencimento: "Término da locação",
+  DiaVencimento: "Dia de vencimento",
+  FormaPagamento: "Forma de pagamento",
+  TextoFinalidadeLocacao: "Finalidade",
+  Encargos: "Encargos",
+  Garantia: "Garantia",
+  ValorCaucao: "Valor da caução",
+  PgCaucao: "Pagamento da caução",
+  Observacao: "Observação"
 };
 
 const texto = (v: unknown): string => {
@@ -55,11 +71,11 @@ const curto = (v: string, n = 240) => (v.length > n ? `${v.slice(0, n)}…` : v)
 
 export type Mudanca = { campo: string; antes: string; depois: string };
 
-export function compararDados(antes: Record<string, unknown> | null, depois: Record<string, unknown>): Mudanca[] {
+export function compararDados(antes: Record<string, unknown> | null, depois: Record<string, unknown>, rotuloValor = "Valor da venda"): Mudanca[] {
   const chaves = [...new Set([...Object.keys(antes ?? {}), ...Object.keys(depois)])];
   return chaves
     .filter((k) => jsonCanonico(antes?.[k]) !== jsonCanonico(depois[k]))
-    .map((k) => ({ campo: ROTULOS[k] ?? k, antes: curto(texto(antes?.[k])), depois: curto(texto(depois[k])) }));
+    .map((k) => ({ campo: k === "ValorTransacao" ? rotuloValor : (ROTULOS[k] ?? k), antes: curto(texto(antes?.[k])), depois: curto(texto(depois[k])) }));
 }
 
 // Diferença linha a linha entre dois textos (versões do contrato): trechos que mudaram, entraram ou saíram.
@@ -126,6 +142,7 @@ export type VersaoTela = {
 export type EdicaoCadastro = { quando: string; quem: string | null; o_que: string; detalhes: string[] };
 
 export type ContratoTela = {
+  modelo: ModeloContrato;
   contrato: null | {
     id: string;
     status: string;
@@ -152,7 +169,8 @@ async function nomesDe(ids: (string | null)[]): Promise<Map<string, string>> {
   return new Map((await prisma.parceiros.findMany({ where: { id: { in: lista } }, select: { id: true, nome: true } })).map((p) => [p.id, p.nome]));
 }
 
-async function participantes(transacaoId: string) {
+async function participantes(transacaoId: string, modelo: ModeloContrato) {
+  const m = MODELOS_CONTRATO[modelo];
   const t = await prisma.transacoes.findUnique({
     where: { id: transacaoId },
     select: {
@@ -168,13 +186,13 @@ async function participantes(transacaoId: string) {
   });
   if (!t) return null;
   const clientes = [
-    ...(t.imoveis?.imoveis_proprietarios.map((v) => ({ ...v.clientes, papel: "Vendedor" })) ?? []),
-    ...t.transacoes_contrapartes.map((v) => ({ ...v.clientes, papel: "Comprador" }))
+    ...(t.imoveis?.imoveis_proprietarios.map((v) => ({ ...v.clientes, papel: m.dono as string })) ?? []),
+    ...t.transacoes_contrapartes.map((v) => ({ ...v.clientes, papel: m.outro as string }))
   ].map((c) => ({ tipo: "cliente" as const, id: c.id, nome: c.nome, papel: c.papel, telefone: c.telefone, email: c.email }));
   const vistos = new Set<string>();
   const corretores = [
-    { p: t.parceiros_transacoes_corretor_proprietario_idToparceiros, papel: "Corretor do vendedor" },
-    { p: t.parceiros_transacoes_corretor_contraparte_idToparceiros, papel: "Corretor do comprador" },
+    { p: t.parceiros_transacoes_corretor_proprietario_idToparceiros, papel: m.corretorDono as string },
+    { p: t.parceiros_transacoes_corretor_contraparte_idToparceiros, papel: m.corretorOutro as string },
     { p: t.parceiros_transacoes_parceiro_externo_idToparceiros, papel: "Parceiro externo" }
   ]
     .filter((x) => x.p && !vistos.has(x.p.id) && vistos.add(x.p.id))
@@ -188,32 +206,38 @@ const CAMPOS_TRANSACAO: Record<string, { rotulo: string; moeda?: boolean }> = {
   porc_honorario: { rotulo: "Honorário (%)" },
   chave: { rotulo: "Entrega das chaves" },
   data_assinatura: { rotulo: "Data de assinatura" },
-  status: { rotulo: "Status" }
+  status: { rotulo: "Status" },
+  prazo_contrato_meses: { rotulo: "Prazo (meses)" },
+  dia_vencimento: { rotulo: "Dia de vencimento" },
+  data_vencimento: { rotulo: "Término" },
+  valor_caucao: { rotulo: "Valor da caução", moeda: true },
+  garantia: { rotulo: "Garantia" }
 };
 function valorLog(v: unknown, moeda?: boolean) {
   if (v === null || v === undefined || v === "") return "(vazio)";
   if (moeda) return formatMoeda(Number(v));
   return String(v).slice(0, 80);
 }
-function mudancasDoLog(entidade: string, antes: unknown, depois: unknown): string[] {
+function mudancasDoLog(entidade: string, antes: unknown, depois: unknown, rotuloValor: string): string[] {
   if (entidade !== "transacoes" || !antes || !depois || typeof antes !== "object" || typeof depois !== "object") return [];
   const a = antes as Record<string, unknown>;
   const d = depois as Record<string, unknown>;
   return Object.entries(CAMPOS_TRANSACAO)
     .filter(([k]) => jsonCanonico(a[k]) !== jsonCanonico(d[k]))
-    .map(([k, c]) => `${c.rotulo}: ${valorLog(a[k], c.moeda)} → ${valorLog(d[k], c.moeda)}`);
+    .map(([k, c]) => `${k === "valor_transacao" ? rotuloValor : c.rotulo}: ${valorLog(a[k], c.moeda)} → ${valorLog(d[k], c.moeda)}`);
 }
 
 // Tudo que a tela do bloco "Contrato" precisa.
-export async function carregarContrato(transacaoId: string): Promise<ContratoTela> {
+export async function carregarContrato(transacaoId: string, modelo: ModeloContrato): Promise<ContratoTela> {
+  const m = MODELOS_CONTRATO[modelo];
   const [conferencia, c, partes, antigos] = await Promise.all([
-    conferirContratoCV(transacaoId),
+    conferirContrato(modelo, transacaoId),
     prisma.contratos_cv.findUnique({ where: { transacao_id: transacaoId } }),
-    participantes(transacaoId),
-    prisma.documentos_gerados.findMany({ where: { entidade_tipo: "transacao", entidade_id: transacaoId, tipo_documento: "contrato_compra_venda", status: "Sucesso", NOT: { arquivo_caminho: { startsWith: "contratos-cv/" } } }, orderBy: { gerado_em: "desc" }, select: { id: true, gerado_em: true } })
+    participantes(transacaoId, modelo),
+    prisma.documentos_gerados.findMany({ where: { entidade_tipo: "transacao", entidade_id: transacaoId, tipo_documento: m.tipoDocumento, status: "Sucesso", NOT: { arquivo_caminho: { startsWith: "contratos-cv/" } } }, orderBy: { gerado_em: "desc" }, select: { id: true, gerado_em: true } })
   ]);
   const destinatarios = (partes?.pessoas ?? []).map((p) => ({ tipo: p.tipo, id: p.id, nome: p.nome, papel: p.papel, whatsapp: !!numeroWhatsapp((p.telefone ?? "").replace(/\D/g, "")), email: !!p.email?.includes("@") }));
-  const base: ContratoTela = { contrato: null, conferencia, versoes: [], eventos: [], cadeia: null, cadastro: null, destinatarios, antigos: antigos.map((a) => ({ id: a.id, em: a.gerado_em.toISOString() })) };
+  const base: ContratoTela = { modelo, contrato: null, conferencia, versoes: [], eventos: [], cadeia: null, cadastro: null, destinatarios, antigos: antigos.map((a) => ({ id: a.id, em: a.gerado_em.toISOString() })) };
   if (!c) return base;
 
   const [versoes, eventos, cadeia] = await Promise.all([
@@ -230,7 +254,7 @@ export async function carregarContrato(transacaoId: string): Promise<ContratoTel
     let mudancas: Mudanca[] = [];
     let erroDados: string | null = null;
     try {
-      mudancas = compararDados(ultima.dados as Record<string, unknown>, await montarDadosContratoCompraVenda(transacaoId));
+      mudancas = compararDados(ultima.dados as Record<string, unknown>, await montarDadosContrato(m.tipoDocumento, transacaoId), m.rotuloValor);
     } catch (e) {
       erroDados = e instanceof Error ? e.message : String(e);
     }
@@ -249,7 +273,7 @@ export async function carregarContrato(transacaoId: string): Promise<ContratoTel
         quando: l.criado_em.toISOString(),
         quem: l.parceiro_id ? (quem.get(l.parceiro_id) ?? null) : null,
         o_que: `${l.acao.replace(/_/g, " ")} (${rot[l.entidade_tipo] ?? l.entidade_tipo})`,
-        detalhes: mudancasDoLog(l.entidade_tipo, l.dados_antes, l.dados_depois)
+        detalhes: mudancasDoLog(l.entidade_tipo, l.dados_antes, l.dados_depois, m.rotuloValor)
       }));
     }
     cadastro = { mudancas, erroDados, edicoes };
@@ -300,15 +324,17 @@ async function comPin(ator: Ator, pin: string): Promise<Resp> {
 }
 
 const doProcesso = (contratoId: string) => prisma.contratos_cv.findUnique({ where: { id: contratoId } });
+const modeloDe = (c: { modelo: string }) => (c.modelo === "locacao_sem_adm" ? "locacao_sem_adm" : "compra_venda") as ModeloContrato;
 
 export async function abrirContrato(ator: Ator, transacaoId: string, pin: string): Promise<Resp<{ id: string }>> {
   const p = await comPin(ator, pin);
   if (!p.ok) return p;
-  const t = await prisma.transacoes.findUnique({ where: { id: transacaoId }, select: { tipo: true, excluido: true, id_legado: true } });
-  if (!t || t.excluido || t.tipo !== "Compra e Venda") return { ok: false, erro: "Transação de Compra e Venda não encontrada." };
+  const t = await prisma.transacoes.findUnique({ where: { id: transacaoId }, select: { tipo: true, eh_administracao: true, excluido: true, id_legado: true } });
+  const modelo = t && !t.excluido ? modeloDaTransacao(t) : null;
+  if (!t || !modelo) return { ok: false, erro: "Esta transação não usa o contrato controlado." };
   if (await prisma.contratos_cv.findUnique({ where: { transacao_id: transacaoId }, select: { id: true } })) return { ok: false, erro: "Este contrato já foi iniciado. Atualize a página." };
   const c = await prisma.$transaction(async (tx) => {
-    const novo = await tx.contratos_cv.create({ data: { transacao_id: transacaoId, aberto_por: ator.parceiroId } });
+    const novo = await tx.contratos_cv.create({ data: { transacao_id: transacaoId, modelo, aberto_por: ator.parceiroId } });
     await novoEvento(tx, novo.id, ator, "aberto", { transacao: t.id_legado });
     return novo;
   });
@@ -333,12 +359,12 @@ async function garantirPdf(contratoId: string, transacaoId: string, v: { numero:
   const docx = await baixarDocumentoGerado(v.arquivo_caminho);
   if (!docx) return null;
   const t = await prisma.transacoes.findUnique({ where: { id: transacaoId }, select: { id_legado: true } });
-  await subirDocumentoGerado(caminho, await pdfDe(docx, `Identificador da compra e venda ${t?.id_legado ?? transacaoId}`), "application/pdf");
+  await subirDocumentoGerado(caminho, await pdfDe(docx, `Identificador ${t?.id_legado ?? transacaoId}`), "application/pdf");
   return caminho;
 }
 
 type Publicacao = {
-  contrato: { id: string; transacao_id: string; versao_atual: number };
+  contrato: { id: string; transacao_id: string; versao_atual: number; modelo: string };
   tipo: "minuta" | "definitivo";
   origem: "cadastro" | "edicao" | "definitivo";
   docxBase: Buffer;
@@ -406,7 +432,7 @@ async function publicar(ator: Ator, pub: Publicacao): Promise<Resp<{ numero: num
   });
   if (pub.tipo === "definitivo") {
     // também aparece na lista de documentos gerados da transação, como os contratos de antes
-    await prisma.documentos_gerados.create({ data: { entidade_tipo: "transacao", entidade_id: pub.contrato.transacao_id, tipo_documento: "contrato_compra_venda", arquivo_caminho: caminhoPdf, status: "Sucesso" } }).catch(() => undefined);
+    await prisma.documentos_gerados.create({ data: { entidade_tipo: "transacao", entidade_id: pub.contrato.transacao_id, tipo_documento: MODELOS_CONTRATO[modeloDe(pub.contrato)].tipoDocumento, arquivo_caminho: caminhoPdf, status: "Sucesso" } }).catch(() => undefined);
   }
   return { ok: true, numero };
 }
@@ -423,19 +449,20 @@ export async function gerarMinutaDoCadastro(ator: Ator, contratoId: string, pin:
   const c = await doProcesso(contratoId);
   if (!c) return { ok: false, erro: "Contrato não encontrado." };
   if (c.status !== "em_edicao") return { ok: false, erro: "O contrato não está em edição." };
-  const conf = await conferirContratoCV(c.transacao_id);
+  const m = MODELOS_CONTRATO[modeloDe(c)];
+  const conf = await conferirContrato(modeloDe(c), c.transacao_id);
   if (conf.erros > 0) return { ok: false, erro: `Corrija antes de gerar: ${conf.itens.filter((i) => i.nivel === "erro").map((i) => i.texto).join(" ")}` };
   const anterior = await ultimaVersao(c.id);
   let dados: Record<string, unknown>;
   let base: Buffer;
   try {
-    dados = await montarDadosContratoCompraVenda(c.transacao_id);
-    base = await preencherContratoCompraVenda(dados);
+    dados = await montarDadosContrato(m.tipoDocumento, c.transacao_id);
+    base = await preencherContrato(m.tipoDocumento, dados);
   } catch (e) {
     return { ok: false, erro: e instanceof Error ? e.message : "Não consegui montar o contrato." };
   }
   if (anterior && jsonCanonico(anterior.dados) === jsonCanonico(dados)) return { ok: false, erro: `O cadastro não mudou desde a versão ${anterior.numero}. Para ajustar o texto, use “Editar texto”.` };
-  const campos = compararDados((anterior?.dados as Record<string, unknown> | undefined) ?? null, dados).map((m) => m.campo);
+  const campos = compararDados((anterior?.dados as Record<string, unknown> | undefined) ?? null, dados, m.rotuloValor).map((x) => x.campo);
   return publicar(ator, {
     contrato: c,
     tipo: "minuta",
@@ -497,7 +524,7 @@ export async function gerarDefinitivo(ator: Ator, contratoId: string, pin: strin
   if (c.status !== "em_edicao") return { ok: false, erro: "O contrato não está em edição." };
   const ultima = await ultimaVersao(c.id);
   if (!ultima || !(await prisma.contratos_cv_versoes.findFirst({ where: { contrato_id: c.id, tipo: "minuta" }, select: { id: true } }))) return { ok: false, erro: "Gere e revise ao menos uma minuta antes do contrato definitivo." };
-  const conf = await conferirContratoCV(c.transacao_id);
+  const conf = await conferirContrato(modeloDe(c), c.transacao_id);
   if (conf.erros > 0) return { ok: false, erro: `Corrija antes de gerar: ${conf.itens.filter((i) => i.nivel === "erro").map((i) => i.texto).join(" ")}` };
   const arquivo = await baixarDocumentoGerado(ultima.arquivo_caminho);
   if (!arquivo) return { ok: false, erro: "Não consegui abrir o arquivo da versão atual." };
@@ -538,7 +565,8 @@ export async function enviarVersao(
   const caminhoPdf = await garantirPdf(c.id, c.transacao_id, v);
   if (!caminhoPdf) return { ok: false, erro: "Não consegui preparar o PDF desta versão." };
 
-  const partes = await participantes(c.transacao_id);
+  const m = MODELOS_CONTRATO[modeloDe(c)];
+  const partes = await participantes(c.transacao_id, modeloDe(c));
   const destino = partes?.pessoas.find((x) => x.tipo === d.tipo && x.id === d.id);
   if (!partes || !destino) return { ok: false, erro: "Esse destinatário não faz parte desta transação." };
 
@@ -547,7 +575,7 @@ export async function enviarVersao(
   const primeiro = destino.nome.split(" ")[0];
   const quem = ator.nome.split(" ")[0];
   const endereco = partes.t.imoveis?.endereco ?? "o imóvel";
-  const oque = v.tipo === "minuta" ? `a *minuta* do contrato de compra e venda (versão ${v.numero}, em PDF)` : "o *contrato de compra e venda* para assinatura (em PDF)";
+  const oque = v.tipo === "minuta" ? `a *minuta* do contrato de ${m.nome} (versão ${v.numero}, em PDF)` : `o *contrato de ${m.nome}* para assinatura (em PDF)`;
   const mensagem = `Olá, ${primeiro}! Aqui é ${quem}, da RE/MAX Engimob. Segue ${oque} do imóvel ${endereco}. Link para ler (vale por 72 horas): ${url}${v.tipo === "minuta" ? "\n\nÉ uma minuta, ainda sujeita a ajustes. Qualquer ponto que queira alterar, é só me avisar." : ""}`;
 
   if (d.canal === "whatsapp") {
@@ -560,10 +588,10 @@ export async function enviarVersao(
   if (!destino.email?.includes("@")) return { ok: false, erro: `${destino.nome} não tem e-mail cadastrado.` };
   const html = `<div style="font-family: sans-serif; font-size: 14px; color: #1f2937; max-width: 560px;">
     <p>Olá, ${primeiro}!</p>
-    <p>Segue ${v.tipo === "minuta" ? `a <strong>minuta</strong> do contrato de compra e venda (versão ${v.numero}, em PDF)` : "o <strong>contrato de compra e venda</strong> para assinatura (em PDF)"} do imóvel ${endereco}.</p>
+    <p>Segue ${v.tipo === "minuta" ? `a <strong>minuta</strong> do contrato de ${m.nome} (versão ${v.numero}, em PDF)` : `o <strong>contrato de ${m.nome}</strong> para assinatura (em PDF)`} do imóvel ${endereco}.</p>
     <p><a href="${url}" style="display:inline-block;background:#1d1d6b;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:600;">Abrir o PDF</a></p>
     <p style="color:#6b7280;font-size:12px;">O link vale por 72 horas. ${v.tipo === "minuta" ? "É uma minuta, ainda sujeita a ajustes. " : ""}Enviado por ${ator.nome} — RE/MAX Engimob.</p></div>`;
-  const r = await enviarEmail({ to: destino.email, subject: `${v.tipo === "minuta" ? "Minuta" : "Contrato"} de compra e venda — ${endereco}`, html });
+  const r = await enviarEmail({ to: destino.email, subject: `${v.tipo === "minuta" ? "Minuta" : "Contrato"} de ${m.nome} — ${endereco}`, html });
   await novoEvento(prisma, c.id, ator, r.ok ? "versao_enviada" : "envio_falhou", { versao: v.numero, canal: "email", formato: "pdf", para: destino.nome, papel: destino.papel });
   if (!r.ok) return { ok: false, erro: "O e-mail não saiu. Tente de novo ou envie por WhatsApp." };
   return { ok: true, whatsappUrl: null, mensagem, email: true };

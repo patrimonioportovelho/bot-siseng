@@ -2468,6 +2468,7 @@ model pin_redefinicoes {
 }
 
 model contratos_cv {
+  modelo       String    @default("compra_venda")
   id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   transacao_id   String    @unique @db.Uuid
   status         String    @default("em_edicao")

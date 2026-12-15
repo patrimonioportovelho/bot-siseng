@@ -10,7 +10,7 @@ import { ContratoCV } from "@/components/contrato-cv";
 import { TransacaoHistorico } from "@/components/transacao-historico";
 import { historicoDaTransacao } from "@/lib/transacoes/historico";
 import { carregarContrato } from "@/lib/contratos/servico";
-import { MODELOS_CONTRATO, modeloDaTransacao } from "@/lib/contratos/modelos";
+import { MODELOS_CONTRATO, administracaoDaLocacao, modeloDaTransacao, type ModeloContrato } from "@/lib/contratos/modelos";
 import { acessosDaSessao, nivelEmModulos } from "@/lib/acessos";
 import { formatDataCalendario, formatMoeda, formatPercentual, formatValorEditavel, statusCancelado } from "@/lib/format";
 import { categoriaHonorarioDoTipo, resumoHonorario } from "@/lib/financeiro/honorario-lancado";
@@ -100,7 +100,10 @@ export default async function TransacaoDetalhePage({
   ]);
 
   if (!transacao) notFound();
-  const modeloContrato = modeloDaTransacao(transacao);
+  // um contrato já iniciado continua aparecendo mesmo que o status da transação mude depois
+  const iniciado = await prisma.contratos_cv.findUnique({ where: { transacao_id: transacao.id }, select: { modelo: true } });
+  const modeloContrato = (iniciado?.modelo as ModeloContrato | undefined) ?? modeloDaTransacao(transacao);
+  const semDefinicao = !iniciado && transacao.tipo === "Locação" && administracaoDaLocacao(transacao) === "indefinida";
   const dadosContrato = modeloContrato ? await carregarContrato(transacao.id, modeloContrato) : null;
   // o nome da aba já diz em que ponto o contrato está
   const contratoAtual = dadosContrato?.contrato;
@@ -381,6 +384,7 @@ export default async function TransacaoDetalhePage({
             <ContratoCV
               transacaoId={transacao.id}
               dados={dadosContrato}
+              avisoInicial={semDefinicao ? "O cadastro ainda não diz se esta locação tem administração. Inicie aqui somente se for SEM administração; com administração, o contrato continua sendo gerado em Documentos." : undefined}
               podeEditar={!!session && nivelEmModulos(acessosDaSessao(session), [MODELOS_CONTRATO[modeloContrato].modulo]) === "editar"}
             />
           ) : null

@@ -33,9 +33,23 @@ export const MODELOS_CONTRATO = {
   }
 } as const;
 
+export type Administracao = "com" | "sem" | "indefinida";
+type DadosLocacao = { status: string | null; adm_imovel_id: string | null; eh_administracao: boolean | null };
+
+// A locação é com ou sem administração? O campo eh_administracao só foi preenchido nos registros importados (nos novos
+// fica "false" mesmo quando há administração), então quem manda é o status e o vínculo com a Administração.
+export function administracaoDaLocacao(t: DadosLocacao): Administracao {
+  if (t.status?.includes("sem administração")) return "sem";
+  if (t.adm_imovel_id || t.eh_administracao === true) return "com";
+  // estes status têm o par "sem administração", então sozinhos querem dizer "com"
+  if (t.status === "Imóvel em Locação" || t.status === "Transação Finalizada") return "com";
+  return "indefinida";
+}
+
 // Qual contrato controlado vale para a transação (null = nenhum: a locação com administração segue como antes).
-export function modeloDaTransacao(t: { tipo: string; eh_administracao: boolean | null }): ModeloContrato | null {
+// Na locação ainda indefinida (em elaboração) o bloco aparece, e quem inicia confirma que é sem administração.
+export function modeloDaTransacao(t: { tipo: string } & DadosLocacao): ModeloContrato | null {
   if (t.tipo === "Compra e Venda") return "compra_venda";
-  if (t.tipo === "Locação" && t.eh_administracao === false) return "locacao_sem_adm";
+  if (t.tipo === "Locação" && administracaoDaLocacao(t) !== "com") return "locacao_sem_adm";
   return null;
 }

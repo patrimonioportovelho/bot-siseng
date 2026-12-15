@@ -79,7 +79,7 @@ const BTN_PRINCIPAL = `${BTN} bg-primary text-white`;
 const BTN_NEUTRO = `${BTN} border border-gray-300 text-gray-700 bg-white hover:bg-gray-50`;
 const CAMPO = "w-full border border-gray-300 rounded-lg px-3 py-2 text-sm outline-none focus:border-primary";
 
-export function ContratoCV({ transacaoId, dados, podeEditar }: { transacaoId: string; dados: ContratoTela; podeEditar: boolean }) {
+export function ContratoCV({ transacaoId, dados, podeEditar, avisoInicial }: { transacaoId: string; dados: ContratoTela; podeEditar: boolean; avisoInicial?: string }) {
   const router = useRouter();
   const c = dados.contrato;
   const m = MODELOS_CONTRATO[dados.modelo];
@@ -173,6 +173,7 @@ export function ContratoCV({ transacaoId, dados, podeEditar }: { transacaoId: st
       <section className="bg-white border border-gray-200 rounded-xl p-5 mt-6">
         {cabecalho()}
         <p className="text-sm text-gray-600 mb-3">O contrato desta {m.negocio} ainda não foi iniciado. Ao iniciar, cada geração, edição de texto, envio e o definitivo ficam registrados com o nome de quem fez, protegidos por PIN.</p>
+        {avisoInicial && <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mb-3">{avisoInicial}</p>}
         {listaConferencia(dados)}
         {podeEditar ? (
           <button type="button" className={`${BTN_PRINCIPAL} mt-3`} onClick={() => pedir({ titulo: "Iniciar o contrato", texto: `Digite o seu PIN para abrir o controle do contrato desta ${m.negocio}.`, confirmar: "Iniciar contrato", executar: (p) => abrirContratoAction(transacaoId, p) })}>

@@ -14,7 +14,7 @@ type R<T = object> = ({ ok: true } & T) | { ok: false; erro: string };
 // O módulo sai do próprio contrato (ou da transação, ao iniciar) — nunca de algo informado pela tela.
 async function ator(alvo: { transacaoId: string; contratoId?: string }) {
   const c = alvo.contratoId ? await prisma.contratos_cv.findUnique({ where: { id: alvo.contratoId }, select: { transacao_id: true } }) : null;
-  const t = await prisma.transacoes.findUnique({ where: { id: c?.transacao_id ?? alvo.transacaoId }, select: { tipo: true, eh_administracao: true } });
+  const t = await prisma.transacoes.findUnique({ where: { id: c?.transacao_id ?? alvo.transacaoId }, select: { tipo: true, eh_administracao: true, status: true, adm_imovel_id: true } });
   const modelo = t ? modeloDaTransacao(t) : null;
   const s = await requireEdicao(MODELOS_CONTRATO[modelo ?? "compra_venda"].modulo);
   return { parceiroId: s.parceiroId, nome: s.nome };

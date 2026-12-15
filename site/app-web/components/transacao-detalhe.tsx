@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { administracaoDaLocacao } from "@/lib/contratos/modelos";
 import Link from "next/link";
 import { TransacaoForm, type ComissaoExtra } from "@/components/transacao-form";
 import { PainelLateral } from "@/components/painel-lateral";
@@ -303,7 +304,8 @@ export function TransacaoDetalhe({
   ];
   const abaAtiva = abas.some((a) => a.id === aba) ? aba : "informacoes";
   const painelDaAba = (id: AbaTransacao) => (abaAtiva === id ? "flex flex-col gap-4" : "hidden");
-  const tipoLegivel = !eLocacao ? t.tipo : t.eh_administracao === false ? "Locação sem administração" : t.eh_administracao || administracaoInfo ? "Locação com administração" : "Locação";
+  const administracao = administracaoDaLocacao({ status: t.status, eh_administracao: t.eh_administracao, adm_imovel_id: administracaoInfo?.id ?? null });
+  const tipoLegivel = !eLocacao ? t.tipo : administracao === "sem" ? "Locação sem administração" : administracao === "com" ? "Locação com administração" : "Locação";
 
   return (
     <div className="flex flex-col gap-4">

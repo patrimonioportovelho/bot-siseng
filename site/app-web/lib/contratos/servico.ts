@@ -329,7 +329,7 @@ const modeloDe = (c: { modelo: string }) => (c.modelo === "locacao_sem_adm" ? "l
 export async function abrirContrato(ator: Ator, transacaoId: string, pin: string): Promise<Resp<{ id: string }>> {
   const p = await comPin(ator, pin);
   if (!p.ok) return p;
-  const t = await prisma.transacoes.findUnique({ where: { id: transacaoId }, select: { tipo: true, eh_administracao: true, excluido: true, id_legado: true } });
+  const t = await prisma.transacoes.findUnique({ where: { id: transacaoId }, select: { tipo: true, eh_administracao: true, status: true, adm_imovel_id: true, excluido: true, id_legado: true } });
   const modelo = t && !t.excluido ? modeloDaTransacao(t) : null;
   if (!t || !modelo) return { ok: false, erro: "Esta transação não usa o contrato controlado." };
   if (await prisma.contratos_cv.findUnique({ where: { transacao_id: transacaoId }, select: { id: true } })) return { ok: false, erro: "Este contrato já foi iniciado. Atualize a página." };

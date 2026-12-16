@@ -171,8 +171,11 @@ export function TransacaoForm({
   condicoesIniciais,
   extrasIniciais,
   tipoInicial,
-  action
+  action,
+  dataDoContrato = false
 }: {
+  // a data de assinatura veio do contrato assinado pelo sistema
+  dataDoContrato?: boolean;
   transacao: TransacaoExistente | null;
   lojas: LojaOpcao[];
   clientes: ClienteOpcao[];
@@ -815,14 +818,16 @@ export function TransacaoForm({
             <label className={LABEL}>Data de assinatura</label>
             <input
               type="date"
-              className={CAMPO}
+              className={dataDoContrato ? CAMPO + " bg-gray-100 text-gray-500" : CAMPO}
               name="data_assinatura"
+              readOnly={dataDoContrato}
               value={dataAssinatura}
               onChange={(e) => setDataAssinatura(e.target.value)}
             />
             <p className="text-[11px] text-gray-400 mt-1">
-              Informe depois que o contrato for assinado — é a data que vale pros dashboards. Em branco, o contrato sai com a
-              data do dia em que for gerado.
+              {dataDoContrato
+                ? "Preenchida pelo sistema com a data do contrato assinado."
+                : "Preenchida sozinha quando o contrato é assinado pelo sistema. Assinado por fora, informe aqui — é a data que vale pros dashboards."}
             </p>
           </div>
           <div>

@@ -179,6 +179,7 @@ export function TransacaoDetalhe({
   interessadosIniciais,
   condicoesIniciais,
   extrasIniciais,
+  dataDoContrato,
   action,
   alternarBoletoEmitidoAction,
   financeiro,
@@ -209,6 +210,7 @@ export function TransacaoDetalhe({
   interessadosIniciais: ClienteOpcao[];
   condicoesIniciais: CondicaoPagamento[];
   extrasIniciais: ComissaoExtra[];
+  dataDoContrato?: boolean;
   action: (prevState: unknown, formData: FormData) => Promise<{ erro: string } | undefined | void>;
   alternarBoletoEmitidoAction: (formData: FormData) => void;
   // conteúdo das outras abas, montado na página (no servidor)
@@ -278,6 +280,7 @@ export function TransacaoDetalhe({
           interessadosIniciais={interessadosIniciais}
           condicoesIniciais={condicoesIniciais}
           extrasIniciais={extrasIniciais}
+          dataDoContrato={dataDoContrato}
           action={action}
         />
         <div className="hidden">

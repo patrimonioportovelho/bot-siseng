@@ -6,6 +6,7 @@ import { baixarDocumentoGerado, criarUrlAssinadaDocumentoGerado, subirDocumentoG
 import { novoEvento, sha256, type Ator } from "@/lib/contratos/cadeia";
 import { cadastroPendente } from "@/lib/contratos/servico";
 import { concluirAssinatura, diaDe } from "@/lib/gestoes/conclusao";
+import { registrarNaTransacao } from "@/lib/transacoes/contrato-assinado";
 import type { SignatarioGestao } from "@/lib/gestoes/assinatura-tipos";
 import { ErroClicksign, clicksign, clicksignConfigurado, enderecoDeArquivoConfiavel } from "@/lib/clicksign/api";
 import { cpfFormatado, problemasDoEnvio, telefoneClicksign, QUALIFICACOES, type Signatario, type SignatarioForm } from "@/lib/contratos/signatarios";
@@ -108,6 +109,7 @@ export async function enviarParaAssinatura(ator: Ator, contratoId: string, lista
   await prisma.$transaction(async (tx) => {
     await tx.contratos_cv_assinaturas.update({ where: { id: registro! }, data: { status: "enviado", aviso: aviso ?? null, updated_at: new Date() } });
     await novoEvento(tx, c.id, ator, "enviado_assinatura", { versao: versao.numero, signatarios: signatarios.map((s) => `${s.nome.trim()} (${s.papel})`), envelope });
+    await registrarNaTransacao(tx, c.transacao_id!, ator, { evento: "enviado" });
   });
   return { ok: true, aviso };
 }
@@ -225,7 +227,7 @@ async function finalizar(assinaturaId: string, contratoId: string, url: string, 
     await tx.$queryRaw`select id from contratos_cv_assinaturas where id = ${assinaturaId}::uuid for update`;
     const a = await tx.contratos_cv_assinaturas.findUnique({ where: { id: assinaturaId } });
     if (!a || a.status !== "enviado") return;
-    const dono = await tx.contratos_cv.findUnique({ where: { id: contratoId }, select: { gestao_id: true } });
+    const dono = await tx.contratos_cv.findUnique({ where: { id: contratoId }, select: { gestao_id: true, transacao_id: true } });
     if (dono?.gestao_id) {
       // ficha / contrato de gestão: ainda pode faltar a baixa de quem assina por gov, certificado ou papel
       const lista = a.signatarios as unknown as SignatarioGestao[];
@@ -246,6 +248,7 @@ async function finalizar(assinaturaId: string, contratoId: string, url: string, 
     await tx.contratos_cv_assinaturas.update({ where: { id: a.id }, data: { status: "assinado", finalizado_em: quando, pdf_assinado_caminho: caminho, pdf_assinado_sha256: hash, aviso: null, updated_at: new Date() } });
     await tx.contratos_cv.update({ where: { id: contratoId }, data: { status: "assinado", assinado_em: new Date(`${data}T00:00:00.000Z`), assinado_obs: "Assinado pela Clicksign", updated_at: new Date() } });
     await novoEvento(tx, contratoId, null, "assinado_clicksign", { data, versao: a.versao_numero, pdf_sha256: hash, ...(semConfirmacao.length ? { sem_confirmacao_individual: semConfirmacao } : {}) });
+    if (dono?.transacao_id) await registrarNaTransacao(tx, dono.transacao_id, null, { evento: "assinado", data });
   });
   return true;
 }

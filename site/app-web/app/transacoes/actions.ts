@@ -443,12 +443,15 @@ export async function atualizarTransacaoAction(_prev: unknown, formData: FormDat
     await sincronizarVinculosConjuge(formData);
     const clienteId = await proprietarioDoImovel(imovelId);
     const ehCompraVenda = antes.tipo === "Compra e Venda";
+    const assinado = await prisma.contratos_cv.findFirst({ where: { transacao_id: id, status: "assinado" }, select: { assinado_em: true } });
 
     const depois = await prisma.transacoes
       .update({
         where: { id },
         data: {
           ...campos,
+          // contrato assinado pelo sistema: a data é a dele
+          ...(assinado?.assinado_em ? { data_assinatura: assinado.assinado_em } : {}),
           imovel_id: imovelId,
           cliente_id: clienteId,
           cliente_contraparte_id: interessadosIds[0],

@@ -354,6 +354,7 @@ export default async function TransacaoDetalhePage({
         interessadosIniciais={interessadosComParceiro}
         condicoesIniciais={condicoesIniciais}
         extrasIniciais={extrasIniciais}
+        dataDoContrato={contratoAtual?.status === "assinado"}
         action={atualizarTransacaoAction}
         alternarBoletoEmitidoAction={alternarBoletoEmitidoAction}
         endereco={transacao.imoveis?.endereco ?? ""}

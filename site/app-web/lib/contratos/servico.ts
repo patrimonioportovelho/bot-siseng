@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { registrarNaTransacao } from "@/lib/transacoes/contrato-assinado";
 import { enviarEmail } from "@/lib/email";
 import { formatMoeda } from "@/lib/format";
 import { montarDadosContrato, preencherContrato, converterSeConfigurado } from "@/lib/documentos/gerar";
@@ -706,6 +707,7 @@ export async function marcarAssinado(ator: Ator, contratoId: string, dataAssinat
   await prisma.$transaction(async (tx) => {
     await tx.contratos_cv.update({ where: { id: c.id }, data: { status: "assinado", assinado_em: new Date(`${dataAssinatura}T00:00:00.000Z`), assinado_por: ator.parceiroId, assinado_obs: o || null, updated_at: new Date() } });
     await novoEvento(tx, c.id, ator, "assinado_manual", { data: dataAssinatura, obs: o || null, versao: c.versao_atual });
+    await registrarNaTransacao(tx, c.transacao_id!, ator, { evento: "assinado", data: dataAssinatura });
   });
   return { ok: true };
 }

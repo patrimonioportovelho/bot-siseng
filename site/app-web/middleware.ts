@@ -57,7 +57,9 @@ export async function middleware(req: NextRequest) {
     pathname === "/login" ||
     pathname === "/privacidade" ||
     pathname.startsWith("/noticias/") ||
-    pathname.startsWith("/evento/")
+    pathname.startsWith("/evento/") ||
+    // link curto do contrato enviado ao cliente (app/c/[codigo]/route.ts confere validade e versão)
+    pathname.startsWith("/c/")
   ) {
     return NextResponse.next();
   }

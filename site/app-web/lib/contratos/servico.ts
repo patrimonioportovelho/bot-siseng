@@ -12,6 +12,7 @@ import { aplicarEdicao, paragrafosEditaveis, retocarContrato, type ItemEditado }
 import { docxParaPdf } from "@/lib/contratos/pdf";
 import { clausulasMudadas, itensMudados, semNumero } from "@/lib/contratos/blocos";
 import { clicksignConfigurado, clicksignDeTeste } from "@/lib/clicksign/api";
+import { criarLinkContrato } from "@/lib/contratos/links";
 import { incluirImobiliaria, type Signatario, type SignatarioForm } from "@/lib/contratos/signatarios";
 
 // Fluxo controlado dos contratos (compra e venda e locação sem administração) no administrativo. Toda operação que muda algo exige o PIN de quem
@@ -628,7 +629,11 @@ export async function enviarVersao(
   const destino = partes?.pessoas.find((x) => x.tipo === d.tipo && x.id === d.id);
   if (!partes || !destino) return { ok: false, erro: "Esse destinatário não faz parte desta transação." };
 
-  const url = await criarUrlAssinadaDocumentoGerado(caminhoPdf, VALIDADE_ENVIO_SEG);
+  const numero = d.canal === "whatsapp" ? numeroWhatsapp((destino.telefone ?? "").replace(/\D/g, "")) : null;
+  if (d.canal === "whatsapp" && !numero) return { ok: false, erro: `${destino.nome} não tem telefone válido cadastrado.` };
+  if (d.canal === "email" && !destino.email?.includes("@")) return { ok: false, erro: `${destino.nome} não tem e-mail cadastrado.` };
+
+  const url = await criarLinkContrato({ contratoId: c.id, versao: v.numero, caminho: caminhoPdf, criadoPor: ator.parceiroId, segundos: VALIDADE_ENVIO_SEG }).catch(() => null);
   if (!url) return { ok: false, erro: "Não consegui gerar o link do documento agora." };
   const primeiro = destino.nome.split(" ")[0];
   const quem = ator.nome.split(" ")[0];
@@ -637,19 +642,16 @@ export async function enviarVersao(
   const mensagem = `Olá, ${primeiro}! Aqui é ${quem}, da RE/MAX Engimob. Segue ${oque} do imóvel ${endereco}. Link para ler (vale por 72 horas): ${url}${v.tipo === "minuta" ? "\n\nÉ uma minuta, ainda sujeita a ajustes. Qualquer ponto que queira alterar, é só me avisar." : ""}`;
 
   if (d.canal === "whatsapp") {
-    const numero = numeroWhatsapp((destino.telefone ?? "").replace(/\D/g, ""));
-    if (!numero) return { ok: false, erro: `${destino.nome} não tem telefone válido cadastrado.` };
     await novoEvento(prisma, c.id, ator, "versao_enviada", { versao: v.numero, canal: "whatsapp", formato: "pdf", para: destino.nome, papel: destino.papel });
     return { ok: true, whatsappUrl: `https://wa.me/${numero}?text=${encodeURIComponent(mensagem)}`, mensagem };
   }
 
-  if (!destino.email?.includes("@")) return { ok: false, erro: `${destino.nome} não tem e-mail cadastrado.` };
   const html = `<div style="font-family: sans-serif; font-size: 14px; color: #1f2937; max-width: 560px;">
     <p>Olá, ${primeiro}!</p>
     <p>Segue ${v.tipo === "minuta" ? `a <strong>minuta</strong> do contrato de ${m.nome} (versão ${v.numero}, em PDF)` : `o <strong>contrato de ${m.nome}</strong> para assinatura (em PDF)`} do imóvel ${endereco}.</p>
     <p><a href="${url}" style="display:inline-block;background:#1d1d6b;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:600;">Abrir o PDF</a></p>
     <p style="color:#6b7280;font-size:12px;">O link vale por 72 horas. ${v.tipo === "minuta" ? "É uma minuta, ainda sujeita a ajustes. " : ""}Enviado por ${ator.nome} — RE/MAX Engimob.</p></div>`;
-  const r = await enviarEmail({ to: destino.email, subject: `${v.tipo === "minuta" ? "Minuta" : "Contrato"} de ${m.nome} — ${endereco}`, html });
+  const r = await enviarEmail({ to: destino.email!, subject: `${v.tipo === "minuta" ? "Minuta" : "Contrato"} de ${m.nome} — ${endereco}`, html });
   await novoEvento(prisma, c.id, ator, r.ok ? "versao_enviada" : "envio_falhou", { versao: v.numero, canal: "email", formato: "pdf", para: destino.nome, papel: destino.papel });
   if (!r.ok) return { ok: false, erro: "O e-mail não saiu. Tente de novo ou envie por WhatsApp." };
   return { ok: true, whatsappUrl: null, mensagem, email: true };

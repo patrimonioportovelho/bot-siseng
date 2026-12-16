@@ -2510,6 +2510,18 @@ model contratos_cv_versoes {
   @@unique([contrato_id, numero])
 }
 
+model contratos_cv_links {
+  codigo        String   @id
+  contrato_id   String   @db.Uuid
+  versao_numero Int
+  caminho       String
+  criado_por    String?  @db.Uuid
+  criado_em     DateTime @default(now()) @db.Timestamptz(6)
+  expira_em     DateTime @db.Timestamptz(6)
+
+  @@index([contrato_id], map: "idx_contratos_cv_links_contrato")
+}
+
 model contratos_cv_eventos {
   id            String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   contrato_id   String  @db.Uuid

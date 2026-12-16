@@ -8,6 +8,7 @@ import { registrarEJogarErro } from "@/lib/erros";
 import { logMovimentoQuadro } from "@/lib/quadro-log";
 import { gerarProximoIdOrdemMarketing } from "@/lib/marketing/id-legado";
 import { dataHoraPortoVelho, formatHoraPortoVelho } from "@/lib/format";
+import { COLUNA_ARQUIVADA, COLUNAS_KANBAN, colunaDaOrdem } from "@/lib/marketing/opcoes";
 
 function texto(formData: FormData, campo: string): string | null {
   const v = formData.get(campo);
@@ -191,22 +192,27 @@ export async function salvarBriefingAction(formData: FormData) {
 
 // Chamada direto do arrastar-e-soltar do Kanban — mesmo padrão de
 // app/gestoes/actions.ts e app/manutencao/actions.ts.
-export async function moverColunaAction(id: string, novaColuna: string): Promise<{ ok: true } | { ok: false; erro: string }> {
+export async function moverColunaAction(id: string, novaColuna: string, motivo?: string): Promise<{ ok: true } | { ok: false; erro: string }> {
   const sessao = await requireEdicao("marketing");
+  if (novaColuna !== COLUNA_ARQUIVADA && !COLUNAS_KANBAN.some((c) => c.id === novaColuna)) return { ok: false, erro: "Etapa inválida." };
+  const explicacao = motivo?.replace(/\s+/g, " ").trim().slice(0, 600) || null;
+  if ((novaColuna === "stand_by" || novaColuna === COLUNA_ARQUIVADA) && (explicacao?.length ?? 0) < 5) {
+    return { ok: false, erro: novaColuna === "stand_by" ? "Informe o motivo do Stand by e o próximo passo." : "Informe o motivo para arquivar." };
+  }
 
   const antes = await prisma.marketing_ordens.findUnique({
     where: { id },
-    select: { coluna: true, briefing_completo: true }
+    select: { coluna: true, briefing_completo: true, bloqueio: true }
   });
   if (!antes) return { ok: false, erro: "Ordem de Marketing não encontrada." };
-  if (antes.coluna === novaColuna) return { ok: true };
+  if (colunaDaOrdem(antes.coluna) === novaColuna) return { ok: true };
 
   // Regra de ouro do Manual: "o agendamento reserva o horário; o briefing
   // autoriza a produção" — uma Ordem só sai de Aguardando briefing com o
   // briefing completo. Voltar pra Recebido continua liberado (é um
   // "desistir"/reiniciar, não um avanço). Devolve { ok: false } (e não lança
   // erro) porque em produção o Next esconde a mensagem de um erro lançado.
-  if (antes.coluna === "aguardando_briefing" && novaColuna !== "aguardando_briefing" && novaColuna !== "recebido" && !antes.briefing_completo) {
+  if (antes.coluna === "aguardando_briefing" && (novaColuna === "em_andamento" || novaColuna === "concluida") && !antes.briefing_completo) {
     return { ok: false, erro: "Briefing incompleto — preencha todos os campos do briefing antes de avançar." };
   }
 
@@ -218,7 +224,8 @@ export async function moverColunaAction(id: string, novaColuna: string): Promise
       // slaDaOrdem) — só acontece aqui, nunca em atualizarOrdemAction ou
       // salvarBriefingAction, senão editar um campo qualquer "escondia" um
       // atraso real.
-      data: { coluna: novaColuna, coluna_atualizada_em: agora, updated_at: agora }
+      // o motivo acompanha o Stand by/arquivamento; ao sair, some do cartão (fica no histórico)
+      data: { coluna: novaColuna, bloqueio: explicacao, coluna_atualizada_em: agora, updated_at: agora }
     })
     .catch((erro) => registrarEJogarErro({ entidadeTipo: "marketing_ordens", entidadeId: id, acao: "mover_coluna", erro }));
 
@@ -229,7 +236,26 @@ export async function moverColunaAction(id: string, novaColuna: string): Promise
     antes: { coluna: antes.coluna },
     depois: { coluna: novaColuna }
   });
+  if (antes.bloqueio || explicacao) {
+    await logAlteracao({ entidadeTipo: "marketing_ordens", entidadeId: id, acao: "editar", dadosAntes: { bloqueio: antes.bloqueio }, dadosDepois: { bloqueio: explicacao } });
+  }
+  revalidatePath("/marketing");
+  revalidatePath(`/marketing/${id}`);
+  revalidatePath("/portal/agenda");
   return { ok: true };
+}
+
+// Arquivar (recusada ou desistida) e reabrir, pela ficha da demanda.
+export async function arquivarDemandaAction(formData: FormData) {
+  const id = texto(formData, "ordemId");
+  if (!id) throw new Error("Demanda inválida.");
+  await moverColunaAction(id, COLUNA_ARQUIVADA, texto(formData, "motivo") ?? "");
+}
+
+export async function reabrirDemandaAction(formData: FormData) {
+  const id = texto(formData, "ordemId");
+  if (!id) throw new Error("Demanda inválida.");
+  await moverColunaAction(id, "recebido");
 }
 
 // Soft-delete — mesmo padrão do resto do sistema.
@@ -833,6 +859,15 @@ export async function recusarSolicitacaoAgendaAction(formData: FormData) {
     dadosAntes: { status: solicitacao.status },
     dadosDepois: { status: "recusada" }
   });
+
+  if (solicitacao.marketing_ordem_id) {
+    const motivo = texto(formData, "resposta_texto");
+    await prisma.marketing_ordens.updateMany({
+      where: { id: solicitacao.marketing_ordem_id, coluna: { in: ["recebido", "stand_by"] } },
+      data: { coluna: COLUNA_ARQUIVADA, bloqueio: `Pedido recusado${motivo ? `: ${motivo}` : ""}`, coluna_atualizada_em: new Date(), updated_at: new Date() }
+    });
+    revalidatePath("/marketing");
+  }
 
   revalidatePath("/marketing/agenda");
   revalidatePath("/portal/agenda");

@@ -44,7 +44,7 @@ export default async function NovaOrdemMarketingPage({
         ← Voltar para Marketing
       </Link>
 
-      <div className="text-sm font-bold text-gray-800 mb-4">Nova ordem de Marketing</div>
+      <div className="text-sm font-bold text-gray-800 mb-4">Nova demanda de Marketing</div>
 
       <MarketingForm
         corretores={corretores}

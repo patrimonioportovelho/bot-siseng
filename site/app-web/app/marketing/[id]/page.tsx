@@ -9,11 +9,13 @@ import { MarketingAtividades } from "@/components/marketing-atividades";
 import { MarketingProducoes } from "@/components/marketing-producoes";
 import { MarketingBriefingForm } from "@/components/marketing-briefing-form";
 import { listarParceirosAdministrativos } from "@/lib/parceiros/administrativos";
-import { labelColuna, pilarImpactoDaColuna, PILAR_IMPACTO_COR, slaDaOrdem } from "@/lib/marketing/opcoes";
+import { COLUNA_ARQUIVADA, colunaDaOrdem, labelColuna, pilarImpactoDaColuna, slaDaOrdem } from "@/lib/marketing/opcoes";
 import { formatData, formatDataHora } from "@/lib/format";
 import {
   atualizarOrdemAction,
   apagarOrdemAction,
+  arquivarDemandaAction,
+  reabrirDemandaAction,
   salvarBriefingAction,
   adicionarChecklistItemAction,
   adicionarChecklistPadraoAction,
@@ -45,7 +47,7 @@ export default async function MarketingDetalhePage({
   const ordem = await prisma.marketing_ordens.findUnique({
     where: { id },
     include: {
-      parceiros_marketing_ordens_solicitante_parceiro_idToparceiros: { select: { nome: true } },
+      parceiros_marketing_ordens_solicitante_parceiro_idToparceiros: { select: { nome: true, link_drive: true } },
       parceiros_marketing_ordens_responsavel_atual_idToparceiros: { select: { nome: true } },
       checklist_itens: { orderBy: { ordem: "asc" } },
       atividades: { orderBy: { data: "asc" } },
@@ -129,12 +131,6 @@ export default async function MarketingDetalhePage({
         <div className="flex items-center justify-between mb-1 flex-wrap gap-2">
           <div className="text-sm font-bold text-gray-800">{ordem.titulo}</div>
           <div className="flex items-center gap-2">
-            <span
-              className={`text-[11px] font-bold rounded-full px-2.5 py-1 border ${PILAR_IMPACTO_COR[pilar.id]}`}
-              title="Pilar IMPACTO — nível de andamento da metodologia, calculado a partir da etapa"
-            >
-              {pilar.letra} · {pilar.label}
-            </span>
             <span className="text-xs bg-primary/10 text-primary font-semibold rounded-full px-2.5 py-1">
               {labelColuna(ordem.coluna)}
             </span>
@@ -148,6 +144,7 @@ export default async function MarketingDetalhePage({
             )}
           </div>
         </div>
+        {ordem.bloqueio && <div className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mb-2">{ordem.bloqueio}</div>}
         <div className="text-xs text-gray-400">
           {ordem.id_legado ?? ordem.id}
           {ordem.parceiros_marketing_ordens_solicitante_parceiro_idToparceiros?.nome
@@ -167,6 +164,32 @@ export default async function MarketingDetalhePage({
             Horário confirmado: {formatDataHora(ordem.data_captacao)}
           </div>
         )}
+        <div className="flex items-center gap-3 flex-wrap mt-2">
+          {ordem.parceiros_marketing_ordens_solicitante_parceiro_idToparceiros?.link_drive && /^https?:\/\//i.test(ordem.parceiros_marketing_ordens_solicitante_parceiro_idToparceiros.link_drive) && (
+            <a href={ordem.parceiros_marketing_ordens_solicitante_parceiro_idToparceiros.link_drive} target="_blank" rel="noreferrer" className="text-xs font-semibold text-primary border border-primary/30 rounded-lg px-3 py-1.5">
+              Pasta do corretor no Drive
+            </a>
+          )}
+          {colunaDaOrdem(ordem.coluna) === COLUNA_ARQUIVADA ? (
+            <form action={reabrirDemandaAction}>
+              <input type="hidden" name="ordemId" value={ordem.id} />
+              <BotaoSubmit className="text-xs border border-gray-300 rounded-lg px-3 py-1.5 font-semibold text-gray-700" carregandoTexto="Reabrindo...">
+                Reabrir demanda
+              </BotaoSubmit>
+            </form>
+          ) : (
+            <details>
+              <summary className="text-xs text-gray-500 underline cursor-pointer select-none">Arquivar (recusada ou desistida)</summary>
+              <form action={arquivarDemandaAction} className="flex gap-2 mt-2 flex-wrap">
+                <input type="hidden" name="ordemId" value={ordem.id} />
+                <input name="motivo" required minLength={5} maxLength={300} placeholder="Motivo" className="text-xs border border-gray-300 rounded-lg px-3 py-1.5 w-64 outline-none focus:border-primary" />
+                <BotaoSubmit className="text-xs border border-gray-300 rounded-lg px-3 py-1.5 font-semibold text-gray-700" carregandoTexto="Arquivando...">
+                  Arquivar
+                </BotaoSubmit>
+              </form>
+            </details>
+          )}
+        </div>
       </div>
 
       <div className="flex flex-col gap-5">

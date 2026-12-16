@@ -6,6 +6,7 @@ import { requirePortalSession } from "@/lib/portal-auth";
 import { logAlteracaoPortal } from "@/lib/auth";
 import { registrarEJogarErro } from "@/lib/erros";
 import { dataHoraPortoVelho } from "@/lib/format";
+import { gerarProximoIdOrdemMarketing } from "@/lib/marketing/id-legado";
 
 function texto(formData: FormData, campo: string): string | null {
   const v = formData.get(campo);
@@ -60,6 +61,26 @@ export async function criarSolicitacaoAgendaAction(formData: FormData) {
     acao: "criar",
     dadosDepois: criada
   });
+
+  // O pedido já nasce como demanda em "Nova solicitação" (o horário continua só sugerido até o marketing confirmar).
+  // Se falhar, o pedido fica valendo e a demanda é criada na confirmação, como antes.
+  try {
+    const demanda = await prisma.marketing_ordens.create({
+      data: {
+        id_legado: await gerarProximoIdOrdemMarketing(),
+        titulo,
+        tipo: criada.tipo,
+        objetivo: criada.descricao,
+        solicitante_parceiro_id: session.parceiroId,
+        imovel_id: imovelId,
+        coluna: "recebido"
+      }
+    });
+    await prisma.solicitacoes_agenda.update({ where: { id: criada.id }, data: { marketing_ordem_id: demanda.id } });
+    await logAlteracaoPortal({ parceiroId: session.parceiroId, entidadeTipo: "marketing_ordens", entidadeId: demanda.id, acao: "criar", dadosDepois: demanda });
+  } catch (erro) {
+    console.error("[marketing] não consegui criar a demanda do pedido", erro);
+  }
 
   revalidatePath("/portal/agenda");
   // Pro pedido novo já aparecer pro administrativo sem precisar de um

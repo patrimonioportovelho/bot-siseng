@@ -11,7 +11,7 @@ import {
   iconeTipoServico
 } from "@/lib/manutencao/opcoes";
 import { CHAVE_POSSE_LABEL as CHAVE_POSSE_LABEL_GESTAO, labelColuna as labelColunaGestao } from "@/lib/gestoes/opcoes";
-import { labelColuna as labelColunaMarketing, COLUNAS_KANBAN, slaDaOrdem } from "@/lib/marketing/opcoes";
+import { labelColuna as labelColunaMarketing, COLUNAS_KANBAN, COLUNAS_ENCERRADAS, colunaDaOrdem, prazoVencido, slaDaOrdem } from "@/lib/marketing/opcoes";
 import { lojasSelecionadas } from "@/lib/lojas/filtro";
 
 export const dynamic = "force-dynamic";
@@ -97,7 +97,7 @@ export default async function ManutencaoPainelPage() {
     // Marketing não tem loja própria — aparece pra todo mundo, sem o filtro
     // de loja dos outros dois módulos, e sem "chaves fora" (não se aplica).
     prisma.marketing_ordens.findMany({
-      where: { excluido: false, coluna: { notIn: ["publicado", "resultados"] } },
+      where: { excluido: false, coluna: { notIn: COLUNAS_ENCERRADAS } },
       orderBy: { created_at: "desc" },
       include: {
         parceiros_marketing_ordens_solicitante_parceiro_idToparceiros: { select: { nome: true } },
@@ -115,14 +115,14 @@ export default async function ManutencaoPainelPage() {
     // "OMs por etapa" e no tempo médio de produção, mesmo não tendo SLA).
     prisma.marketing_ordens.findMany({
       where: { excluido: false },
-      select: { coluna: true, tipo: true, briefing_completo: true, data_captacao: true, data_publicacao: true, coluna_atualizada_em: true }
+      select: { coluna: true, tipo: true, briefing_completo: true, data_captacao: true, data_publicacao: true, coluna_atualizada_em: true, prazo_entrega: true }
     })
   ]);
 
   const omsEmAtraso = todasOrdensMarketing.filter(
-    (o) => slaDaOrdem(o.coluna, o.tipo, o.coluna_atualizada_em)?.atrasado
+    (o) => slaDaOrdem(o.coluna, o.tipo, o.coluna_atualizada_em)?.atrasado || prazoVencido(o.coluna, o.prazo_entrega)
   ).length;
-  const omsAguardandoBriefing = todasOrdensMarketing.filter((o) => o.coluna === "aguardando_briefing");
+  const omsAguardandoBriefing = todasOrdensMarketing.filter((o) => ["recebido", "stand_by"].includes(colunaDaOrdem(o.coluna)));
   const briefingsCompletos = omsAguardandoBriefing.filter((o) => o.briefing_completo).length;
   const briefingsIncompletos = omsAguardandoBriefing.length - briefingsCompletos;
   const omsComProducaoCompleta = todasOrdensMarketing.filter((o) => o.data_captacao && o.data_publicacao);
@@ -136,7 +136,7 @@ export default async function ManutencaoPainelPage() {
         )
       : null;
   const omsPorColuna: Record<string, number> = {};
-  for (const o of todasOrdensMarketing) omsPorColuna[o.coluna] = (omsPorColuna[o.coluna] ?? 0) + 1;
+  for (const o of todasOrdensMarketing) omsPorColuna[colunaDaOrdem(o.coluna)] = (omsPorColuna[colunaDaOrdem(o.coluna)] ?? 0) + 1;
 
   const emAbertoOrdenado = [...emAberto].sort(
     (a, b) => (ORDEM_URGENCIA[a.urgencia] ?? 9) - (ORDEM_URGENCIA[b.urgencia] ?? 9)

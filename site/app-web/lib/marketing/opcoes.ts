@@ -9,25 +9,43 @@ export type ColunaKanban = {
   label: string;
 };
 
-// Etapas da Ordem de Marketing (Manual, seção 9), nesta ordem exata —
-// "recebido" é o valor default da coluna no banco (schema.prisma).
+// Quadro de DEMANDAS (Central de Marketing, 15/12/2026): quatro etapas de atendimento. A produção e o tráfego terão
+// quadros próprios. "recebido" continua sendo o valor default da coluna no banco.
 export const COLUNAS_KANBAN: ColunaKanban[] = [
-  { id: "recebido", label: "Recebido" },
-  { id: "aguardando_briefing", label: "Aguardando briefing" },
-  { id: "validacao", label: "Validação" },
-  { id: "roteiro", label: "Roteiro" },
-  { id: "aguardando_corretor", label: "Aguardando corretor" },
-  { id: "gravacao", label: "Gravação" },
-  { id: "triagem", label: "Triagem" },
-  { id: "edicao", label: "Edição" },
-  { id: "aprovacao", label: "Aprovação" },
-  { id: "agendado", label: "Agendado" },
-  { id: "publicado", label: "Publicado" },
-  { id: "resultados", label: "Resultados" }
+  { id: "recebido", label: "Nova solicitação" },
+  { id: "stand_by", label: "Stand by" },
+  { id: "em_andamento", label: "Em andamento" },
+  { id: "concluida", label: "Concluída" }
 ];
 
+// Demanda recusada ou desistida: sai do quadro (fica no filtro "Arquivadas"), sem contar como entrega.
+export const COLUNA_ARQUIVADA = "arquivada";
+
+// As ordens antigas guardam a etapa do quadro anterior; elas são lidas como as etapas novas e o valor original é
+// mantido no banco (só muda quando alguém move o cartão).
+const ETAPA_ANTIGA: Record<string, string> = {
+  aguardando_briefing: "stand_by",
+  validacao: "stand_by",
+  aguardando_corretor: "stand_by",
+  roteiro: "em_andamento",
+  gravacao: "em_andamento",
+  triagem: "em_andamento",
+  edicao: "em_andamento",
+  aprovacao: "em_andamento",
+  agendado: "em_andamento",
+  publicado: "concluida",
+  resultados: "concluida"
+};
+export const colunaDaOrdem = (coluna: string) => ETAPA_ANTIGA[coluna] ?? coluna;
+
+// Valores gravados que contam como encerrados (para filtros no banco).
+export const COLUNAS_ENCERRADAS = ["concluida", "publicado", "resultados", COLUNA_ARQUIVADA];
+export const demandaEncerrada = (coluna: string) => COLUNAS_ENCERRADAS.includes(coluna);
+
 export function labelColuna(value: string): string {
-  return COLUNAS_KANBAN.find((c) => c.id === value)?.label ?? value;
+  const id = colunaDaOrdem(value);
+  if (id === COLUNA_ARQUIVADA) return "Arquivada";
+  return COLUNAS_KANBAN.find((c) => c.id === id)?.label ?? value;
 }
 
 // Metodologia IMPACTO (versão operacional do Manual IMPACTO da REMAX, que o
@@ -62,21 +80,14 @@ export const PILARES_IMPACTO: PilarImpacto[] = [
 // não editável pelo usuário (é estrutural, igual às próprias colunas).
 const COLUNA_PARA_PILAR: Record<string, string> = {
   recebido: "identificar",
-  aguardando_briefing: "mapear",
-  validacao: "mapear",
-  roteiro: "planejar",
-  aguardando_corretor: "planejar",
-  gravacao: "acompanhar",
-  triagem: "acompanhar",
-  edicao: "controlar",
-  aprovacao: "controlar",
-  agendado: "transformar",
-  publicado: "transformar",
-  resultados: "otimizar"
+  stand_by: "mapear",
+  em_andamento: "acompanhar",
+  concluida: "otimizar",
+  arquivada: "otimizar"
 };
 
 export function pilarImpactoDaColuna(coluna: string): PilarImpacto {
-  const id = COLUNA_PARA_PILAR[coluna] ?? "identificar";
+  const id = COLUNA_PARA_PILAR[colunaDaOrdem(coluna)] ?? "identificar";
   return PILARES_IMPACTO.find((p) => p.id === id) ?? PILARES_IMPACTO[0];
 }
 
@@ -263,31 +274,17 @@ export function campoBriefing(tipoId: string): TipoBriefing | undefined {
 // Manual PDF; gravação/edição usam o teto do Notion quando o tipo é
 // Vídeo/Ambos (produção mais longa), senão o teto de "conteúdo simples".
 const SLA_HORAS_POR_COLUNA: Record<string, number> = {
-  recebido: 24, // Notion: triagem da demanda até 1 dia útil
-  aguardando_briefing: 48, // Manual: briefing sem resposta 48h
-  validacao: 24,
-  roteiro: 24, // Manual: roteiro sem entrega 24h após briefing validado
-  aguardando_corretor: 72, // aguardando terceiro — mais tolerante
-  gravacao: 96, // Notion: arte/conteúdo simples até 4 dias úteis (ajustado abaixo p/ vídeo)
-  triagem: 48,
-  edicao: 72, // Manual: edição sem entrega 3 dias úteis após a captação (ajustado abaixo p/ vídeo)
-  aprovacao: 24, // Manual + Notion batem: 24h / 1 dia útil
-  agendado: 72 // Manual: publicação sem sair 72h após aprovação
+  recebido: 24 // triagem da demanda até 1 dia útil
 };
 
-// Etapas finais — não faz sentido falar em "atraso" depois de publicado.
-const COLUNAS_SEM_SLA = new Set(["publicado", "resultados"]);
+function limiteHorasSLA(coluna: string): number | null {
+  return SLA_HORAS_POR_COLUNA[colunaDaOrdem(coluna)] ?? null;
+}
 
-// gravacao/edicao ficam mais longas quando o material é Vídeo (ou Ambos) —
-// teto do Notion pra "Vídeo com captação: 5 a 10 dias úteis" (240h).
-function limiteHorasSLA(coluna: string, tipo: string | null): number | null {
-  if (COLUNAS_SEM_SLA.has(coluna)) return null;
-  const base = SLA_HORAS_POR_COLUNA[coluna];
-  if (base === undefined) return null;
-  const ehVideo = tipo === "Vídeo" || tipo === "Ambos";
-  if (coluna === "gravacao" && ehVideo) return 240;
-  if (coluna === "edicao" && ehVideo) return 144;
-  return base;
+// Demanda aberta com o prazo de entrega vencido.
+export function prazoVencido(coluna: string, prazo: Date | string | null): boolean {
+  if (!prazo || demandaEncerrada(coluna)) return false;
+  return new Date(prazo).toISOString().slice(0, 10) < new Date(Date.now() - 4 * 3600 * 1000).toISOString().slice(0, 10);
 }
 
 export type SlaOrdem = {
@@ -301,8 +298,8 @@ export type SlaOrdem = {
 // — só muda em moverColunaAction, nunca em edições soltas). Devolve null
 // quando a etapa não tem SLA (publicado/resultados) ou quando ainda não há
 // coluna_atualizada_em gravado.
-export function slaDaOrdem(coluna: string, tipo: string | null, colunaAtualizadaEm: Date | string | null): SlaOrdem | null {
-  const limite = limiteHorasSLA(coluna, tipo);
+export function slaDaOrdem(coluna: string, _tipo: string | null, colunaAtualizadaEm: Date | string | null): SlaOrdem | null {
+  const limite = limiteHorasSLA(coluna);
   if (limite === null || !colunaAtualizadaEm) return null;
   const inicio = new Date(colunaAtualizadaEm).getTime();
   if (Number.isNaN(inicio)) return null;

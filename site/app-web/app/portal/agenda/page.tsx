@@ -3,10 +3,10 @@ import { PortalHeader } from "@/components/portal-header";
 import { PortalAgendaCalendario } from "@/components/portal-agenda-calendario";
 import { prisma } from "@/lib/prisma";
 import { requirePortalSession } from "@/lib/portal-auth";
-import { formatDataHora, hojeInputDate, hojePortoVelho } from "@/lib/format";
+import { formatDataCalendario, formatDataHora, hojeInputDate, hojePortoVelho } from "@/lib/format";
 import { TIPO_ATIVIDADE_LABEL as TIPO_ATIVIDADE_LABEL_MANUTENCAO } from "@/lib/manutencao/opcoes";
 import { TIPO_ATIVIDADE_LABEL as TIPO_ATIVIDADE_LABEL_GESTAO } from "@/lib/gestoes/opcoes";
-import { TIPO_ATIVIDADE_LABEL as TIPO_ATIVIDADE_LABEL_MARKETING, TIPOS_MATERIAL } from "@/lib/marketing/opcoes";
+import { TIPO_ATIVIDADE_LABEL as TIPO_ATIVIDADE_LABEL_MARKETING, TIPOS_MATERIAL, labelColuna as labelColunaMarketing } from "@/lib/marketing/opcoes";
 import { BotaoSubmit } from "@/components/botao-submit";
 import { ocorrenciasNoIntervalo } from "@/lib/eventos/ocorrencias";
 import { aniversariantesClientes, coberturaDatasNascimento, tituloAniversario } from "@/lib/aniversarios";
@@ -90,7 +90,9 @@ export default async function PortalAgendaPage({
     prisma.solicitacoes_agenda.findMany({
       where: { parceiro_id: session.parceiroId, excluido: false },
       orderBy: { created_at: "desc" },
-      take: 20
+      take: 20,
+      // só o que o corretor pode ver da demanda: etapa, previsão e o link dos materiais
+      include: { marketing_ordens: { select: { coluna: true, prazo_entrega: true, link_arquivos: true } } }
     }),
     // Imóveis já cadastrados em nome do corretor (contrato de gestão ou de
     // administração) — "cadastro inteligente" da OM, 09/08/2026: ele escolhe
@@ -340,6 +342,19 @@ export default async function PortalAgendaPage({
                     </span>
                   </div>
                   <div className="text-[11px] text-gray-400 mt-0.5">Sugerido: {formatDataHora(s.data_hora_sugerida)}</div>
+                  {s.marketing_ordens && s.status !== "recusada" && (
+                    <div className="flex items-center justify-between gap-2 mt-0.5 flex-wrap">
+                      <span className="text-[11px] text-gray-600">
+                        Etapa: <span className="font-semibold">{labelColunaMarketing(s.marketing_ordens.coluna)}</span>
+                        {s.marketing_ordens.prazo_entrega && <> · entrega prevista {formatDataCalendario(s.marketing_ordens.prazo_entrega)}</>}
+                      </span>
+                      {s.marketing_ordens.link_arquivos && /^https?:\/\//i.test(s.marketing_ordens.link_arquivos) && (
+                        <a href={s.marketing_ordens.link_arquivos} target="_blank" rel="noreferrer" className="text-[11px] font-semibold text-primary border border-primary/30 rounded-lg px-2 py-0.5">
+                          Acessar materiais
+                        </a>
+                      )}
+                    </div>
+                  )}
                   {s.data_hora_confirmada && (
                     <div className="text-[11px] text-green-700 mt-0.5">Confirmado: {formatDataHora(s.data_hora_confirmada)}</div>
                   )}

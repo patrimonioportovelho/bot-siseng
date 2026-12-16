@@ -2,7 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { lembretesDeDatas } from "@/lib/crm/lembretes-servidor";
 import { situacaoVencimento, hojePortoVelho, hojeInputDate } from "@/lib/format";
 import { STATUS_AVALIACAO_ATIVOS } from "@/lib/financiamento/opcoes";
-import { slaDaOrdem, labelColuna as labelColunaMarketing } from "@/lib/marketing/opcoes";
+import { slaDaOrdem, labelColuna as labelColunaMarketing, COLUNAS_ENCERRADAS, prazoVencido } from "@/lib/marketing/opcoes";
 import { proximaOcorrencia } from "@/lib/eventos/ocorrencias";
 import { podeVerEvento } from "@/lib/eventos/opcoes";
 
@@ -214,8 +214,8 @@ export async function obterNotificacoes(isAdm: boolean, parceiroId: string | nul
     // num único where do Prisma.
     isAdm
       ? prisma.marketing_ordens.findMany({
-          where: { excluido: false, coluna: { notIn: ["publicado", "resultados"] } },
-          select: { id: true, id_legado: true, titulo: true, coluna: true, tipo: true, coluna_atualizada_em: true }
+          where: { excluido: false, coluna: { notIn: COLUNAS_ENCERRADAS } },
+          select: { id: true, id_legado: true, titulo: true, coluna: true, tipo: true, coluna_atualizada_em: true, prazo_entrega: true }
         })
       : Promise.resolve([]),
     // Lembrete de evento (Fase 4, 10/08/2026) — admin vê de TODOS os eventos
@@ -324,7 +324,7 @@ export async function obterNotificacoes(isAdm: boolean, parceiroId: string | nul
   if (isAdm) {
     for (const o of ordensMarketing) {
       const sla = slaDaOrdem(o.coluna, o.tipo, o.coluna_atualizada_em);
-      if (!sla?.atrasado || !o.coluna_atualizada_em) continue;
+      if ((!sla?.atrasado && !prazoVencido(o.coluna, o.prazo_entrega)) || !o.coluna_atualizada_em) continue;
       itens.push({
         id: `marketing-${o.id}`,
         titulo: `Marketing atrasado — ${o.titulo}`,

@@ -40,7 +40,7 @@ export function MarketingForm({
   // imóveis como relatório". Sem esse campo, só Ordens nascidas de um pedido
   // da Agenda do corretor com imóvel escolhido ganhavam esse vínculo — aqui
   // dá pra linkar manualmente também. Autocomplete por Id/endereço, mesmo
-  // padrão de components/manutencao-form.tsx. Quando chega de "+ Nova ordem"
+  // padrão de components/manutencao-form.tsx. Quando chega de "+ Nova demanda"
   // na ficha do Imóvel (?imovel_id=), já vem pré-selecionado.
   const imovelInicial = imovelIdInicial ? imoveis.find((i) => i.id === imovelIdInicial) ?? null : null;
   const [imovelId, setImovelId] = useState(imovelInicial?.id ?? "");
@@ -64,7 +64,7 @@ export function MarketingForm({
             <input className={CAMPO} name="titulo" placeholder="Ex.: Vídeo de captação — Rua das Flores, 123" required />
           </div>
           <div>
-            <label className={LABEL}>Corretor solicitante</label>
+            <label className={LABEL}>Corretor solicitante (deixe vazio se for demanda interna)</label>
             <select className={CAMPO} name="solicitante_parceiro_id" defaultValue="">
               <option value="">—</option>
               {corretores.map((p) => (

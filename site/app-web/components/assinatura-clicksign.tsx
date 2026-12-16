@@ -126,13 +126,19 @@ export function AssinaturaClicksign({ transacaoId, contratoId, status, dados, po
         </>
       )}
 
+      {status === "definitivo" && dados.pendente.length > 0 && (
+        <p className="text-xs rounded-lg p-2.5 border bg-amber-50 border-amber-200 text-amber-900">
+          <strong>Envio travado.</strong> O cadastro mudou depois do contrato definitivo ({dados.pendente.join(", ")}). Use “Reabrir para edição”, atualize o contrato e gere o definitivo de novo.
+        </p>
+      )}
+
       {status === "definitivo" && podeEditar && dados.configurado && !aberto && (
-        <button type="button" className={`${BTN_PRINCIPAL} self-start`} onClick={preparar}>
+        <button type="button" className={`${BTN_PRINCIPAL} self-start`} disabled={dados.pendente.length > 0} onClick={preparar}>
           Enviar para assinatura
         </button>
       )}
 
-      {status === "definitivo" && aberto && (
+      {status === "definitivo" && aberto && dados.pendente.length === 0 && (
         <div className="flex flex-col gap-2">
           <p className="text-[11px] text-gray-600">
             Confira quem vai assinar. Depois de enviado, não dá para trocar ninguém sem cancelar o envio. O que você mudar aqui vale só para este envio (o cadastro não muda). Testemunha deixada em branco fica de fora. WhatsApp é cobrado à parte pela Clicksign.

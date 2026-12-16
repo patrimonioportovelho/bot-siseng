@@ -298,7 +298,7 @@ export function ContratoCV({ transacaoId, dados, podeEditar, avisoInicial }: { t
                 className={BTN_PRINCIPAL}
                 disabled={errosConf || !temMinuta}
                 title={!temMinuta ? "Gere e revise uma minuta antes" : undefined}
-                onClick={() => pedir({ titulo: "Gerar o contrato definitivo", texto: `O definitivo nasce do texto da versão ${ultima.numero} (sem a faixa de minuta, com código de verificação) e fecha a edição. Para mexer depois é preciso reabrir, com motivo.${cadastroMudou ? " Atenção: o cadastro mudou depois dessa versão." : ""}`, confirmar: "Gerar definitivo", executar: (p) => gerarDefinitivoAction(transacaoId, c.id, p) })}
+                onClick={() => pedir({ titulo: "Gerar o contrato definitivo", texto: `O definitivo nasce do texto da versão ${ultima.numero} (sem a faixa de minuta, com código de verificação) e fecha a edição. Para mexer depois é preciso reabrir, com motivo.${cadastroMudou ? " Atenção: o cadastro mudou depois dessa versão. Ao gerar, você confirma que o texto já está de acordo com o cadastro de agora." : ""}`, confirmar: "Gerar definitivo", executar: (p) => gerarDefinitivoAction(transacaoId, c.id, p) })}
               >
                 Gerar contrato definitivo
               </button>

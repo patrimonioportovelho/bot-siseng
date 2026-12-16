@@ -66,7 +66,7 @@ export const clicksign = {
   },
   async enviarDocumento(envelope: string, nomeArquivo: string, pdf: Buffer, metadata: Json) {
     const j = await chamar("enviar o PDF", "POST", `/envelopes/${envelope}/documents`, {
-      data: { type: "documents", attributes: { filename: nomeArquivo, content_base64: `data:application/pdf;base64,${pdf.toString("base64")}`, metadata: JSON.stringify(metadata) } }
+      data: { type: "documents", attributes: { filename: nomeArquivo, content_base64: `data:application/pdf;base64,${pdf.toString("base64")}`, metadata } }
     });
     return recurso(j, "enviar o PDF").id;
   },

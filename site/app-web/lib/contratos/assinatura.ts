@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { verificarPin } from "@/lib/pin";
 import { baixarDocumentoGerado, criarUrlAssinadaDocumentoGerado, subirDocumentoGerado } from "@/lib/supabase-admin";
 import { novoEvento, sha256, type Ator } from "@/lib/contratos/cadeia";
+import { cadastroPendente } from "@/lib/contratos/servico";
 import { ErroClicksign, clicksign, clicksignConfigurado, enderecoDeArquivoConfiavel } from "@/lib/clicksign/api";
 import { cpfFormatado, problemasDoEnvio, telefoneClicksign, QUALIFICACOES, type Signatario, type SignatarioForm } from "@/lib/contratos/signatarios";
 
@@ -44,6 +45,13 @@ export async function enviarParaAssinatura(ator: Ator, contratoId: string, lista
   const c = await prisma.contratos_cv.findUnique({ where: { id: contratoId } });
   if (!c || c.modelo !== "compra_venda") return { ok: false, erro: "A assinatura pela Clicksign vale, por enquanto, só para a compra e venda." };
   if (c.status !== "definitivo") return { ok: false, erro: "Só o contrato definitivo pode ser enviado para assinatura." };
+  let pendente: string[];
+  try {
+    pendente = await cadastroPendente(c);
+  } catch {
+    return { ok: false, erro: "Não consegui conferir o cadastro agora, por isso nada foi enviado. Tente de novo." };
+  }
+  if (pendente.length) return { ok: false, erro: `Envio travado: o cadastro mudou depois do contrato definitivo (${pendente.join(", ")}). Reabra para edição, atualize o contrato e gere o definitivo de novo.` };
   const versao = await prisma.contratos_cv_versoes.findFirst({ where: { contrato_id: c.id, tipo: "definitivo", numero: c.versao_atual }, select: { numero: true, pdf_caminho: true, pdf_sha256: true } });
   const pdf = versao?.pdf_caminho ? await baixarDocumentoGerado(versao.pdf_caminho) : null;
   if (!versao || !pdf) return { ok: false, erro: "Não encontrei o PDF do contrato definitivo." };

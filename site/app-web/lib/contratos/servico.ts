@@ -235,7 +235,22 @@ export type AssinaturaTela = {
   teste: boolean;
   sugeridos: SignatarioForm[];
   envio: { status: string; versao: number; em: string; por: string | null; aviso: string | null; temPdf: boolean; signatarios: Signatario[] } | null;
+  // campos do cadastro que mudaram depois do definitivo: enquanto houver algum, o envio fica travado
+  pendente: string[];
 };
+
+// O que mudou no cadastro depois do contrato definitivo e não passou por ele. "Editar texto" mantém os dados da minuta,
+// por isso o definitivo também registra o cadastro do momento em que foi gerado: quem gerou já tinha visto o aviso.
+export async function cadastroPendente(c: { id: string; modelo: string; transacao_id: string; versao_atual: number }): Promise<string[]> {
+  const m = MODELOS_CONTRATO[modeloDe(c)];
+  const versao = await prisma.contratos_cv_versoes.findFirst({ where: { contrato_id: c.id, numero: c.versao_atual }, select: { dados: true } });
+  const atual = await montarDadosContrato(m.tipoDocumento, c.transacao_id);
+  const mudancas = compararDados((versao?.dados ?? null) as Record<string, unknown> | null, atual, m.rotuloValor);
+  if (!mudancas.length) return [];
+  const gerado = await prisma.contratos_cv_eventos.findFirst({ where: { contrato_id: c.id, tipo: "definitivo_gerado" }, orderBy: { seq: "desc" }, select: { detalhe: true } });
+  const conferido = (gerado?.detalhe as { hash_cadastro?: string } | null | undefined)?.hash_cadastro;
+  return conferido === sha256(jsonCanonico(atual)) ? [] : mudancas.map((x) => x.campo);
+}
 
 async function assinaturaDaTela(contratoId: string, partes: Awaited<ReturnType<typeof participantes>>, m: (typeof MODELOS_CONTRATO)[ModeloContrato]): Promise<AssinaturaTela> {
   const a = await prisma.contratos_cv_assinaturas.findFirst({ where: { contrato_id: contratoId, status: { in: ["enviado", "assinado", "cancelado"] } }, orderBy: { criado_em: "desc" } });
@@ -252,6 +267,7 @@ async function assinaturaDaTela(contratoId: string, partes: Awaited<ReturnType<t
       role: p.tipo === "corretor" ? "broker" : p.papel === m.dono ? "seller" : "buyer",
       canal: p.email?.includes("@") ? ("email" as const) : ("whatsapp" as const)
     })),
+    pendente: [],
     envio: a
       ? { status: a.status, versao: a.versao_numero, em: a.criado_em.toISOString(), por: a.criado_por_nome, aviso: a.aviso, temPdf: !!a.pdf_assinado_caminho, signatarios: a.signatarios as unknown as Signatario[] }
       : null
@@ -312,7 +328,10 @@ export async function carregarContrato(transacaoId: string, modelo: ModeloContra
 
   return {
     ...base,
-    assinatura: c.modelo === "compra_venda" ? await assinaturaDaTela(c.id, partes, m) : null,
+    assinatura:
+      c.modelo === "compra_venda"
+        ? { ...(await assinaturaDaTela(c.id, partes, m)), pendente: c.status === "definitivo" ? await cadastroPendente(c).catch(() => ["não consegui conferir o cadastro"]) : [] }
+        : null,
     contrato: {
       id: c.id,
       status: c.status,
@@ -560,7 +579,8 @@ export async function gerarDefinitivo(ator: Ator, contratoId: string, pin: strin
   if (conf.erros > 0) return { ok: false, erro: `Corrija antes de gerar: ${conf.itens.filter((i) => i.nivel === "erro").map((i) => i.texto).join(" ")}` };
   const arquivo = await baixarDocumentoGerado(ultima.arquivo_caminho);
   if (!arquivo) return { ok: false, erro: "Não consegui abrir o arquivo da versão atual." };
-  return publicar(ator, { contrato: c, tipo: "definitivo", origem: "definitivo", docxBase: arquivo, dados: ultima.dados as Record<string, unknown>, hashDados: ultima.hash_dados, evento: { origem: "definitivo", base: ultima.numero } });
+  const cadastro = await montarDadosContrato(MODELOS_CONTRATO[modeloDe(c)].tipoDocumento, c.transacao_id).catch(() => null);
+  return publicar(ator, { contrato: c, tipo: "definitivo", origem: "definitivo", docxBase: arquivo, dados: ultima.dados as Record<string, unknown>, hashDados: ultima.hash_dados, evento: { origem: "definitivo", base: ultima.numero, ...(cadastro ? { hash_cadastro: sha256(jsonCanonico(cadastro)) } : {}) } });
 }
 
 // Link curto para a equipe abrir uma versão em Word ou PDF — a abertura fica registrada.

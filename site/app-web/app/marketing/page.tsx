@@ -3,6 +3,7 @@ import { Topbar } from "@/components/topbar";
 import { prisma } from "@/lib/prisma";
 import { MarketingKanban, type DemandaKanban } from "@/components/marketing-kanban";
 import { AtividadesTabs } from "@/components/atividades-tabs";
+import { MarketingAbas } from "@/components/marketing-abas";
 import { getAdminSession } from "@/lib/auth";
 import { acessosDaSessao, nivelEmModulos } from "@/lib/acessos";
 import { moverColunaAction } from "./actions";
@@ -63,6 +64,8 @@ export default async function MarketingPage({
         </div>
         <AtividadesTabs ativo="/marketing" />
       </div>
+
+      <MarketingAbas ativa="demandas" />
 
       <div className="flex items-center justify-end gap-2 mb-3 flex-wrap">
         <Link href="/marketing/empreendimentos" className="text-xs border border-gray-300 bg-white rounded-lg px-3 py-1.5 font-semibold whitespace-nowrap">

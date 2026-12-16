@@ -9,6 +9,7 @@ import { logMovimentoQuadro } from "@/lib/quadro-log";
 import { gerarProximoIdOrdemMarketing } from "@/lib/marketing/id-legado";
 import { dataHoraPortoVelho, formatHoraPortoVelho } from "@/lib/format";
 import { COLUNA_ARQUIVADA, COLUNAS_KANBAN, colunaDaOrdem } from "@/lib/marketing/opcoes";
+import { labelProducao, statusDaProducao } from "@/lib/marketing/producao";
 
 function texto(formData: FormData, campo: string): string | null {
   const v = formData.get(campo);
@@ -214,6 +215,12 @@ export async function moverColunaAction(id: string, novaColuna: string, motivo?:
   // erro) porque em produção o Next esconde a mensagem de um erro lançado.
   if (antes.coluna === "aguardando_briefing" && (novaColuna === "em_andamento" || novaColuna === "concluida") && !antes.briefing_completo) {
     return { ok: false, erro: "Briefing incompleto — preencha todos os campos do briefing antes de avançar." };
+  }
+
+  if (novaColuna === "concluida") {
+    const pecas = await prisma.marketing_producoes.findMany({ where: { marketing_ordem_id: id, excluido: false }, select: { peca: true, status: true } });
+    const abertas = pecas.filter((p) => statusDaProducao(p.status) !== "concluido");
+    if (abertas.length) return { ok: false, erro: `Ainda há produção em aberto: ${abertas.map((p) => `${p.peca} (${labelProducao(p.status).toLowerCase()})`).join(", ")}. Conclua antes de concluir a demanda.` };
   }
 
   const agora = new Date();
@@ -456,6 +463,8 @@ export async function criarProducaoAction(formData: FormData) {
       data: {
         marketing_ordem_id: ordemId,
         peca,
+        status: "pronto",
+        status_atualizado_em: new Date(),
         roteiro: texto(formData, "roteiro"),
         local: texto(formData, "local"),
         referencia: texto(formData, "referencia"),
@@ -494,34 +503,14 @@ export async function atualizarProducaoLinksAction(formData: FormData) {
   revalidatePath(`/marketing/${ordemId}`);
 }
 
-export async function atualizarProducaoStatusAction(id: string, ordemId: string, status: string) {
-  await requireEdicao("marketing");
-
-  await prisma.marketing_producoes
-    .update({ where: { id }, data: { status, updated_at: new Date() } })
-    .catch((erro) => registrarEJogarErro({ entidadeTipo: "marketing_producoes", entidadeId: id, acao: "mudar_status", erro }));
-
-  revalidatePath(`/marketing/${ordemId}`);
-}
-
-// Botão "+1 revisão" — conta quantas rodadas de ajuste a peça já teve (o
-// Manual seção 11 lista "rodadas de alteração" como um dos KPIs).
-export async function incrementarRevisaoProducaoAction(id: string, ordemId: string) {
-  await requireEdicao("marketing");
-
-  await prisma.marketing_producoes
-    .update({ where: { id }, data: { revisoes: { increment: 1 }, updated_at: new Date() } })
-    .catch((erro) => registrarEJogarErro({ entidadeTipo: "marketing_producoes", entidadeId: id, acao: "incrementar_revisao", erro }));
-
-  revalidatePath(`/marketing/${ordemId}`);
-}
-
 export async function removerProducaoAction(id: string, ordemId: string) {
   await requireEdicao("marketing");
 
   await prisma.marketing_producoes
-    .delete({ where: { id } })
+    // sai das telas, mas o registro e o histórico de versões/aprovações ficam
+    .update({ where: { id }, data: { excluido: true, updated_at: new Date() } })
     .catch((erro) => registrarEJogarErro({ entidadeTipo: "marketing_producoes", entidadeId: id, acao: "remover", erro }));
+  await logAlteracao({ entidadeTipo: "marketing_producoes", entidadeId: id, acao: "remover", dadosDepois: { excluido: true } }).catch(() => undefined);
 
   revalidatePath(`/marketing/${ordemId}`);
 }

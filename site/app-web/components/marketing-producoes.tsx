@@ -2,7 +2,9 @@
 
 import { useRef, useState, useTransition } from "react";
 import { formatDataCalendario } from "@/lib/format";
-import { PECA_TIPOS_SUGESTOES, STATUS_PRODUCAO_OPCOES } from "@/lib/marketing/opcoes";
+import Link from "next/link";
+import { PECA_TIPOS_SUGESTOES } from "@/lib/marketing/opcoes";
+import { labelProducao } from "@/lib/marketing/producao";
 import { BotaoSubmit } from "@/components/botao-submit";
 
 type ParceiroOpcao = { id: string; nome: string };
@@ -23,13 +25,6 @@ type Producao = {
   status: string;
 };
 
-const STATUS_COR: Record<string, string> = {
-  Pendente: "bg-gray-100 text-gray-500 border-gray-200",
-  "Em produção": "bg-[#33587F]/10 text-[#33587F] border-[#33587F]/30",
-  "Em revisão": "bg-[#A9822E]/10 text-[#A9822E] border-[#A9822E]/30",
-  Aprovado: "bg-primary/10 text-primary border-primary/30",
-  Entregue: "bg-green-50 text-green-700 border-green-200"
-};
 
 const CAMPO = "text-xs border border-gray-300 rounded-lg px-2 py-1.5 outline-none focus:border-primary bg-white";
 
@@ -43,8 +38,6 @@ export function MarketingProducoes({
   administrativos,
   criar,
   atualizarLinks,
-  atualizarStatus,
-  incrementarRevisao,
   remover
 }: {
   ordemId: string;
@@ -52,8 +45,6 @@ export function MarketingProducoes({
   administrativos: ParceiroOpcao[];
   criar: (formData: FormData) => void;
   atualizarLinks: (formData: FormData) => void;
-  atualizarStatus: (id: string, ordemId: string, status: string) => Promise<void>;
-  incrementarRevisao: (id: string, ordemId: string) => Promise<void>;
   remover: (id: string, ordemId: string) => Promise<void>;
 }) {
   const [, startTransition] = useTransition();
@@ -63,22 +54,6 @@ export function MarketingProducoes({
   // feedback aplicado nas outras listas com Server Action fora de <form>
   // (pedido do usuário 30/08/2026).
   const [idProcessando, setIdProcessando] = useState<string | null>(null);
-
-  function aoAtualizarStatus(id: string, status: string) {
-    setIdProcessando(id);
-    startTransition(async () => {
-      await atualizarStatus(id, ordemId, status);
-      setIdProcessando(null);
-    });
-  }
-
-  function aoIncrementarRevisao(id: string) {
-    setIdProcessando(id);
-    startTransition(async () => {
-      await incrementarRevisao(id, ordemId);
-      setIdProcessando(null);
-    });
-  }
 
   function aoRemover(id: string) {
     setIdProcessando(id);
@@ -145,30 +120,10 @@ export function MarketingProducoes({
                 {p.revisoes > 0 && <span className="text-[11px] text-[#A9822E]"> · {p.revisoes} revisão(ões)</span>}
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
-                {idProcessando === p.id && (
-                  <span className="w-3 h-3 border-2 rounded-full animate-spin border-gray-300 border-t-gray-600 shrink-0" />
-                )}
-                <select
-                  value={p.status}
-                  disabled={idProcessando === p.id}
-                  onChange={(e) => aoAtualizarStatus(p.id, e.target.value)}
-                  className={`text-[10px] font-semibold rounded-full px-2 py-0.5 border ${STATUS_COR[p.status] ?? STATUS_COR.Pendente} disabled:opacity-60`}
-                >
-                  {STATUS_PRODUCAO_OPCOES.map((s) => (
-                    <option key={s} value={s}>
-                      {s}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  onClick={() => aoIncrementarRevisao(p.id)}
-                  disabled={idProcessando === p.id}
-                  className="text-[11px] text-gray-400 hover:text-[#A9822E] disabled:cursor-wait"
-                  title="Registrar uma rodada de alteração"
-                >
-                  +1 revisão
-                </button>
+                <span className="text-[10px] font-semibold rounded-full px-2 py-0.5 border border-gray-300 text-gray-700">{labelProducao(p.status)}</span>
+                <Link href={`/marketing/producao?producao=${p.id}`} className="text-[11px] font-semibold text-primary hover:underline">
+                  abrir no quadro
+                </Link>
                 <button
                   type="button"
                   onClick={() => setLinksAbertos((atual) => (atual === p.id ? null : p.id))}

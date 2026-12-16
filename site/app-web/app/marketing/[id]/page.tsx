@@ -26,8 +26,6 @@ import {
   removerAtividadeAction,
   criarProducaoAction,
   atualizarProducaoLinksAction,
-  atualizarProducaoStatusAction,
-  incrementarRevisaoProducaoAction,
   removerProducaoAction,
   adicionarNotaAction
 } from "../actions";
@@ -237,8 +235,6 @@ export default async function MarketingDetalhePage({
           administrativos={administrativos}
           criar={criarProducaoAction}
           atualizarLinks={atualizarProducaoLinksAction}
-          atualizarStatus={atualizarProducaoStatusAction}
-          incrementarRevisao={incrementarRevisaoProducaoAction}
           remover={removerProducaoAction}
         />
 

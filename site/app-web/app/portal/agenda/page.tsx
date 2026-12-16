@@ -7,6 +7,7 @@ import { formatDataCalendario, formatDataHora, hojeInputDate, hojePortoVelho } f
 import { TIPO_ATIVIDADE_LABEL as TIPO_ATIVIDADE_LABEL_MANUTENCAO } from "@/lib/manutencao/opcoes";
 import { TIPO_ATIVIDADE_LABEL as TIPO_ATIVIDADE_LABEL_GESTAO } from "@/lib/gestoes/opcoes";
 import { TIPO_ATIVIDADE_LABEL as TIPO_ATIVIDADE_LABEL_MARKETING, TIPOS_MATERIAL, labelColuna as labelColunaMarketing } from "@/lib/marketing/opcoes";
+import { resumoProducao } from "@/lib/marketing/producao";
 import { BotaoSubmit } from "@/components/botao-submit";
 import { ocorrenciasNoIntervalo } from "@/lib/eventos/ocorrencias";
 import { aniversariantesClientes, coberturaDatasNascimento, tituloAniversario } from "@/lib/aniversarios";
@@ -92,7 +93,7 @@ export default async function PortalAgendaPage({
       orderBy: { created_at: "desc" },
       take: 20,
       // só o que o corretor pode ver da demanda: etapa, previsão e o link dos materiais
-      include: { marketing_ordens: { select: { coluna: true, prazo_entrega: true, link_arquivos: true } } }
+      include: { marketing_ordens: { select: { coluna: true, prazo_entrega: true, link_arquivos: true, producoes: { where: { excluido: false }, orderBy: { created_at: "asc" }, select: { id: true, peca: true, status: true, marcos: true } } } } }
     }),
     // Imóveis já cadastrados em nome do corretor (contrato de gestão ou de
     // administração) — "cadastro inteligente" da OM, 09/08/2026: ele escolhe
@@ -358,6 +359,11 @@ export default async function PortalAgendaPage({
                   {s.data_hora_confirmada && (
                     <div className="text-[11px] text-green-700 mt-0.5">Confirmado: {formatDataHora(s.data_hora_confirmada)}</div>
                   )}
+                  {s.marketing_ordens?.producoes.map((p) => (
+                    <div key={p.id} className="text-[11px] text-gray-500 pl-3">
+                      {p.peca}: {resumoProducao(p.status, p.marcos)}
+                    </div>
+                  ))}
                   {s.resposta_texto && <div className="text-[11px] text-gray-500 mt-0.5">"{s.resposta_texto}"</div>}
 
                   {s.status === "cancelada" && s.cancelado_motivo && (

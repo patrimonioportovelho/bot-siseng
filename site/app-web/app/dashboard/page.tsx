@@ -23,7 +23,8 @@ import { buscarResumoHonorarios } from "@/lib/financeiro/honorario-lancado";
 import { buscarDashboardFinanciamento } from "@/lib/financiamento/dashboard";
 import { DashboardFinanciamento } from "@/components/dashboard-financiamento";
 import { SeloHonorario } from "@/components/selo-honorario";
-import { COLUNAS_KANBAN as COLUNAS_MARKETING, labelColuna as labelColunaMarketing, colunaDaOrdem, slaDaOrdem, STATUS_PRODUCAO_OPCOES } from "@/lib/marketing/opcoes";
+import { COLUNAS_KANBAN as COLUNAS_MARKETING, labelColuna as labelColunaMarketing, colunaDaOrdem, slaDaOrdem } from "@/lib/marketing/opcoes";
+import { STATUS_PRODUCAO, statusDaProducao } from "@/lib/marketing/producao";
 import { getAdminSession } from "@/lib/auth";
 import { ultimoResetSessaoMs } from "@/lib/session";
 import {
@@ -828,13 +829,13 @@ export default async function DashboardPage({
     if (teveNumero) ordensComResultadoMarketing += 1;
   }
 
-  const producoesPorStatusMarketing = new Map(STATUS_PRODUCAO_OPCOES.map((s) => [s, 0]));
+  const producoesPorStatusMarketing = new Map<string, number>(STATUS_PRODUCAO.map((s) => [s.id, 0]));
   let revisoesTotaisMarketing = 0;
   for (const p of producoesMarketing) {
-    producoesPorStatusMarketing.set(p.status, (producoesPorStatusMarketing.get(p.status) ?? 0) + 1);
+    producoesPorStatusMarketing.set(statusDaProducao(p.status), (producoesPorStatusMarketing.get(statusDaProducao(p.status)) ?? 0) + 1);
     revisoesTotaisMarketing += p.revisoes;
   }
-  const pecasEntreguesMarketing = producoesPorStatusMarketing.get("Entregue") ?? 0;
+  const pecasEntreguesMarketing = producoesPorStatusMarketing.get("concluido") ?? 0;
 
   const hojeParaIdade = hojePortoVelho();
   function idadeAnos(nascimento: Date): number {

@@ -319,4 +319,3 @@ export const STATUS_EMPREENDIMENTO_OPCOES = ["Ativo", "Pausado", "Encerrado"];
 // não travar em algo fora dessa lista.
 export const PECA_TIPOS_SUGESTOES = ["Vídeo", "Reels", "Story", "Carrossel", "Foto única", "Post estático", "Outro"];
 
-export const STATUS_PRODUCAO_OPCOES = ["Pendente", "Em produção", "Em revisão", "Aprovado", "Entregue"];

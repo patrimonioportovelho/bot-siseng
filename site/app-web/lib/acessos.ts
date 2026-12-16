@@ -19,6 +19,11 @@ export const ACESSOS = [
     descricao: "Atividades, Marketing, Parceiros, Clientes, Imóveis, Administrações, Dashboard, Locação, Compra e Venda, Financiamento e Documentos (edita); Financeiro só para consultar."
   },
   {
+    id: "marketing_gerente",
+    rotulo: "Gerente de marketing",
+    descricao: "Edita o Marketing e é quem aprova o material, pede correção e reabre produções. Marque junto com Administrativo se a pessoa também cuidar do resto."
+  },
+  {
     id: "recrutador",
     rotulo: "Recrutador",
     descricao: "Parceiros, Recrutamento e Dashboard, com edição completa."
@@ -95,6 +100,11 @@ const MATRIZ: Record<AcessoEfetivo, Partial<Record<ModuloId, Nivel>>> = {
     financiamento: "editar",
     documentos: "editar",
     financeiro: "ver"
+  },
+  marketing_gerente: {
+    marketing: "editar",
+    atividades: "editar",
+    dashboard: "ver"
   },
   recrutador: {
     parceiros: "editar",

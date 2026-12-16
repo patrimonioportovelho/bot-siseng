@@ -1687,6 +1687,9 @@ model marketing_corretores {
 // "Produção". 1 Ordem pode virar várias peças (1 vídeo + 3 stories + 1
 // carrossel, por exemplo), cada uma com seu próprio prazo/arquivo/revisões.
 model marketing_producoes {
+  pendencia                String?
+  marcos                   Json              @default("{}")
+  status_atualizado_em     DateTime?         @db.Timestamptz(6)
   id                       String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   marketing_ordem_id       String            @db.Uuid
   peca                     String
@@ -2520,4 +2523,19 @@ model contratos_cv_eventos {
   hash          String
 
   @@unique([contrato_id, seq])
+}
+
+model marketing_producao_eventos {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  producao_id String   @db.Uuid
+  tipo        String
+  de          String?
+  para        String?
+  comentario  String?
+  link        String?
+  autor_id    String?  @db.Uuid
+  autor_nome  String?
+  criado_em   DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([producao_id, criado_em], map: "idx_marketing_producao_eventos_producao")
 }

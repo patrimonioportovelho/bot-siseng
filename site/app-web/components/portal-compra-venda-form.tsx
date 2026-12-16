@@ -23,10 +23,12 @@ import { buscarCep, UF_PARA_ESTADO } from "@/lib/enderecos";
 import type { ImovelBuscaResultado, ClienteBuscaResultado } from "@/lib/transacoes/buscas";
 import {
   gerarCompraVendaAction,
+  registrarFalhaEnvioCompraVendaAction,
   prepararUploadDocumentoAction,
   buscarClientesDoCorretorAction
 } from "@/app/portal/compra-venda/actions";
 import { supabaseBrowser, BUCKET_DOCUMENTOS_PORTAL } from "@/lib/supabase-browser";
+import { EnvioConcluido, EnvioNaoConcluido } from "@/components/portal-resultado-envio";
 
 type CondicaoPagamento = {
   tipo: string;
@@ -831,7 +833,7 @@ export function PortalCompraVendaForm({
   const [enviando, setEnviando] = useState(false);
   const [etapaEnvio, setEtapaEnvio] = useState("");
   const [resultado, setResultado] = useState<
-    { ok: true; idLegado: string | null } | { ok: false; erro: string } | null
+    { ok: true; idLegado: string | null; incompleto?: boolean } | { ok: false; erro: string; incerto?: boolean } | null
   >(null);
 
   const [rascunhoEncontrado, setRascunhoEncontrado] = useState<RascunhoCompraVenda | null>(null);
@@ -974,6 +976,7 @@ export function PortalCompraVendaForm({
   // abaixo só dá a confirmação visual pro corretor, o auto-save já cobre o
   // esquecimento de clicar nele.
   useEffect(() => {
+    if (resultado?.ok) return;
     const temAlgumDado =
       lojaId.length > 0 ||
       imovelId.length > 0 ||
@@ -1019,6 +1022,10 @@ export function PortalCompraVendaForm({
     historicoPrazoMeses,
     historicoValor
   ]);
+
+  useEffect(() => {
+    if (resultado?.ok) window.scrollTo({ top: 0, behavior: "smooth" });
+  }, [resultado]);
 
   function restaurarRascunho() {
     const r = rascunhoEncontrado;
@@ -1174,6 +1181,8 @@ export function PortalCompraVendaForm({
     setEnviando(true);
     setEtapaEnvio("");
     setResultado(null);
+    // a partir daqui o pedido de cadastro já saiu: se a conexão cair, pode ter cadastrado
+    let pediuCadastro = false;
     try {
       // Documentos sobem direto pro Supabase Storage ANTES de qualquer
       // coisa — nunca passam pela Server Action de cadastro. A Vercel tem
@@ -1234,6 +1243,7 @@ export function PortalCompraVendaForm({
       }
       formData.set("documentosJson", JSON.stringify(documentosEnviados));
 
+      pediuCadastro = true;
       const r = await gerarCompraVendaAction(formData);
       setResultado(r);
       if (r.ok) {
@@ -1252,10 +1262,8 @@ export function PortalCompraVendaForm({
       // tela ficava parada sem avisar nada. Isso é o que estava acontecendo
       // no cadastro "tudo do zero" (cliente + vendedor + imóvel novos).
       const mensagem = erro instanceof Error ? erro.message : String(erro);
-      setResultado({
-        ok: false,
-        erro: `Não foi possível concluir o cadastro (${mensagem}). Tente de novo — se continuar acontecendo, avise o administrativo com essa mensagem.`
-      });
+      setResultado({ ok: false, erro: mensagem, incerto: pediuCadastro });
+      void registrarFalhaEnvioCompraVendaAction(`${pediuCadastro ? "Depois de pedir o cadastro" : "Antes do cadastro"}: ${mensagem}`).catch(() => undefined);
     } finally {
       setEnviando(false);
       setEtapaEnvio("");
@@ -1291,6 +1299,19 @@ export function PortalCompraVendaForm({
     valorTransacaoTexto.trim().length > 0 &&
     (percentualParaDecimal(porcHonorarioTexto) ?? 0) > 0 &&
     (percentualParaDecimal(porcHonorarioTexto) ?? 0) <= 1;
+
+  // enviado: o formulário sai da tela, para ninguém enviar a mesma venda duas vezes
+  if (resultado?.ok) {
+    return (
+      <EnvioConcluido
+        titulo={`Venda cadastrada${resultado.idLegado ? ` — ${resultado.idLegado}` : ""}`}
+        incompleto={resultado.incompleto}
+        voltarHref="/portal/compra-venda"
+        voltarRotulo="Voltar para Compra e Venda"
+        novoRotulo="Cadastrar outra venda"
+      />
+    );
+  }
 
   return (
     <div className="flex flex-col gap-5">
@@ -1897,6 +1918,8 @@ export function PortalCompraVendaForm({
         {erroAnexo && <p className="text-xs text-red-600 mt-2">{erroAnexo}</p>}
       </div>
 
+      {resultado && !resultado.ok && <EnvioNaoConcluido erro={resultado.erro} incerto={resultado.incerto} />}
+
       <div className="flex items-center gap-3 flex-wrap">
         <button
           type="button"
@@ -1916,13 +1939,6 @@ export function PortalCompraVendaForm({
         </button>
         {rascunhoSalvoAgora && <span className="text-xs text-green-700 font-semibold">Rascunho salvo neste navegador.</span>}
         {erroCadastroCliente && <span className="text-xs text-red-600">{erroCadastroCliente}</span>}
-        {resultado?.ok && (
-          <span className="text-xs text-green-700 font-semibold">
-            Cadastrado com sucesso{resultado.idLegado ? ` — ${resultado.idLegado}` : ""}. O administrativo vai dar
-            sequência.
-          </span>
-        )}
-        {resultado && !resultado.ok && <span className="text-xs text-red-600">{resultado.erro}</span>}
       </div>
     </div>
   );

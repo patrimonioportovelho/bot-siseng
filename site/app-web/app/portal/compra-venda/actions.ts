@@ -423,9 +423,29 @@ async function sincronizarCondicoesPagamento(transacaoId: string, formData: Form
 // Gestão e não for "compra sem gestão", guarda os dados que o corretor
 // souber digitar (historico_gestao_*) só pra comparação — não cria Gestão
 // nenhuma.
-export async function gerarCompraVendaAction(
+// Recusas e falhas do envio ficam em Configurações > Erros de cadastro (antes só apareciam na tela do corretor).
+async function registrarRecusa(parceiroId: string, mensagem: string, entidadeId?: string, acao = "envio_compra_venda_recusado") {
+  await prisma.logs_erro
+    .create({ data: { parceiro_id: parceiroId, entidade_tipo: "transacoes", entidade_id: entidadeId ?? null, acao, mensagem: mensagem.slice(0, 1000) } })
+    .catch(() => undefined);
+}
+
+export async function gerarCompraVendaAction(formData: FormData): Promise<{ ok: true; idLegado: string | null; incompleto?: boolean } | { ok: false; erro: string }> {
+  const session = await requirePortalSession();
+  const r = await cadastrarCompraVenda(formData);
+  if (!r.ok) await registrarRecusa(session.parceiroId, r.erro);
+  return r;
+}
+
+// Falhas que acontecem no navegador (documento que não sobe, conexão que cai no meio do envio).
+export async function registrarFalhaEnvioCompraVendaAction(mensagem: string): Promise<void> {
+  const session = await requirePortalSession();
+  await registrarRecusa(session.parceiroId, String(mensagem), undefined, "envio_compra_venda_falhou_no_navegador");
+}
+
+async function cadastrarCompraVenda(
   formData: FormData
-): Promise<{ ok: true; idLegado: string | null } | { ok: false; erro: string }> {
+): Promise<{ ok: true; idLegado: string | null; incompleto?: boolean } | { ok: false; erro: string }> {
   const session = await requirePortalSession();
 
   try {
@@ -454,6 +474,15 @@ export async function gerarCompraVendaAction(
     const vendedoresForm = parseClientes(formData, "vendedoresJson");
     if (vendedoresForm.length === 0) {
       return { ok: false, erro: "Adicione ao menos um vendedor (proprietário) do imóvel." };
+    }
+
+    const porcHonorarioTxt = texto(formData, "porc_honorario");
+    const porcHonorario = porcHonorarioTxt ? percentualParaDecimal(porcHonorarioTxt) ?? 0 : 0;
+    if (!(porcHonorario > 0)) {
+      return { ok: false, erro: "Informe o Honorário total (%) — sem ele o sistema não calcula os honorários nem o rateio." };
+    }
+    if (porcHonorario > 1) {
+      return { ok: false, erro: "O Honorário total (%) não pode passar de 100% — esse campo é em porcentagem, não em reais." };
     }
 
     let tipoImovelNovo: string | null = null;
@@ -648,14 +677,6 @@ export async function gerarCompraVendaAction(
     const dataCadastro = hojeComoDataCalendario();
     const chave = texto(formData, "chave");
 
-    const porcHonorarioTxt = texto(formData, "porc_honorario");
-    const porcHonorario = porcHonorarioTxt ? percentualParaDecimal(porcHonorarioTxt) ?? 0 : 0;
-    if (!(porcHonorario > 0)) {
-      return { ok: false, erro: "Informe o Honorário total (%) — sem ele o sistema não calcula os honorários nem o rateio." };
-    }
-    if (porcHonorario > 1) {
-      return { ok: false, erro: "O Honorário total (%) não pode passar de 100% — esse campo é em porcentagem, não em reais." };
-    }
     const temParceria = booleano(formData, "tem_parceria");
     const parceiroExternoId = texto(formData, "parceiro_externo_id");
     const porcParceriaTxt = texto(formData, "porc_parceria");
@@ -719,24 +740,32 @@ export async function gerarCompraVendaAction(
       })
       .catch((erro) => registrarEJogarErro({ entidadeTipo: "transacoes", acao: "criar_via_portal", erro }));
 
-    await prisma.transacoes_contrapartes.createMany({
-      data: compradorIds.map((clienteId, ordem) => ({ transacao_id: novo.id, cliente_id: clienteId, ordem }))
-    });
-
-    await sincronizarCondicoesPagamento(novo.id, formData);
-
-    // Atividade no quadro de atividades da Gestão — só quando a transação
-    // ficou vinculada a uma. A coluna/Kanban da Gestão não muda sozinha.
-    if (gestaoId) {
-      await prisma.gestao_atividades.create({
-        data: {
-          gestao_id: gestaoId,
-          tipo: "compra_venda_iniciada",
-          titulo: `Elaboração de Contrato de Compra e Venda iniciada (${idLegado})`,
-          data: dataCadastro,
-          feito: false
-        }
+    // A venda já existe: daqui em diante nada pode devolver erro ao corretor, senão ele envia de novo e duplica.
+    let incompleto = false;
+    try {
+      await prisma.transacoes_contrapartes.createMany({
+        data: compradorIds.map((clienteId, ordem) => ({ transacao_id: novo.id, cliente_id: clienteId, ordem }))
       });
+
+      await sincronizarCondicoesPagamento(novo.id, formData);
+
+      // Atividade no quadro de atividades da Gestão — só quando a transação
+      // ficou vinculada a uma. A coluna/Kanban da Gestão não muda sozinha.
+      if (gestaoId) {
+        await prisma.gestao_atividades.create({
+          data: {
+            gestao_id: gestaoId,
+            tipo: "compra_venda_iniciada",
+            titulo: `Elaboração de Contrato de Compra e Venda iniciada (${idLegado})`,
+            data: dataCadastro,
+            feito: false
+          }
+        });
+      }
+    } catch (erro) {
+      incompleto = true;
+      const detalhe = erro instanceof Error ? erro.message : String(erro);
+      await registrarRecusa(session.parceiroId, `${idLegado} foi criada, mas parte dos dados não foi gravada (compradores, pagamento ou atividade). Confira a transação. ${detalhe}`, novo.id, "compra_venda_incompleta");
     }
 
     await logAlteracaoPortal({
@@ -745,7 +774,7 @@ export async function gerarCompraVendaAction(
       entidadeId: novo.id,
       acao: "gerar_compra_venda",
       dadosDepois: { id_legado: novo.id_legado, imovel_id: imovelId, compradores: compradorIds, gestao_id: gestaoId }
-    });
+    }).catch(() => undefined);
 
     // Email pro administrativo — resumo da transação + a documentação que o
     // corretor já tiver anexado, como anexo de verdade (não só link — ver
@@ -856,7 +885,7 @@ export async function gerarCompraVendaAction(
       }
     });
 
-    return { ok: true, idLegado: novo.id_legado };
+    return { ok: true, idLegado: novo.id_legado, incompleto };
   } catch (erro) {
     const mensagem = erro instanceof Error ? erro.message : String(erro);
     return { ok: false, erro: mensagem };

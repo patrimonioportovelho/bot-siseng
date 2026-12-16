@@ -6,6 +6,7 @@ import { GraficoBarras } from "@/components/grafico-barras";
 import { GraficoFluxoCaixa } from "@/components/grafico-fluxo-caixa";
 import { GraficoPizza } from "@/components/grafico-pizza";
 import { DashboardSaude } from "@/components/dashboard-saude";
+import { DashboardContratos } from "@/components/dashboard-contratos";
 import { prisma } from "@/lib/prisma";
 import {
   formatMoeda,
@@ -1246,6 +1247,8 @@ export default async function DashboardPage({
           mensagemVazia="Sem negócios registrados nesse período."
         />
       </div>
+
+      <DashboardContratos lojasFiltro={lojasFiltro} />
 
       <DashboardFinanciamento
         dados={dadosFinanciamento}

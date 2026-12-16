@@ -55,3 +55,12 @@ export function problemasDoEnvio(lista: SignatarioForm[]): string[] {
   if (repetido) p.push(`O e-mail ${repetido} está em mais de uma pessoa. Cada uma precisa do seu.`);
   return p;
 }
+
+// A imobiliária também assina a compra e venda. Se quem assina por ela já está na lista (é o corretor, por exemplo),
+// assina uma vez só: duas entradas com o mesmo e-mail travam o envio.
+export function incluirImobiliaria(lista: SignatarioForm[], representante: SignatarioForm): SignatarioForm[] {
+  const email = representante.email.trim().toLowerCase();
+  const i = email ? lista.findIndex((s) => s.email.trim().toLowerCase() === email) : -1;
+  if (i < 0) return [...lista, representante];
+  return lista.map((s, k) => (k === i ? { ...s, papel: `${s.papel} e ${representante.papel}` } : s));
+}

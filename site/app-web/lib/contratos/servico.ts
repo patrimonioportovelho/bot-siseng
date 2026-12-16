@@ -12,7 +12,7 @@ import { aplicarEdicao, paragrafosEditaveis, retocarContrato, type ItemEditado }
 import { docxParaPdf } from "@/lib/contratos/pdf";
 import { clausulasMudadas, itensMudados, semNumero } from "@/lib/contratos/blocos";
 import { clicksignConfigurado, clicksignDeTeste } from "@/lib/clicksign/api";
-import type { Signatario, SignatarioForm } from "@/lib/contratos/signatarios";
+import { incluirImobiliaria, type Signatario, type SignatarioForm } from "@/lib/contratos/signatarios";
 
 // Fluxo controlado dos contratos (compra e venda e locação sem administração) no administrativo. Toda operação que muda algo exige o PIN de quem
 // age e entra na linha do tempo encadeada. Quem pode agir é decidido nas ações (acesso de edição em Compra e Venda).
@@ -252,21 +252,27 @@ export async function cadastroPendente(c: { id: string; modelo: string; transaca
   return conferido === sha256(jsonCanonico(atual)) ? [] : mudancas.map((x) => x.campo);
 }
 
+// quem assina pela JV - Imobiliária (a linha dela está no modelo do contrato); os dados vêm do cadastro de parceiro
+const REPRESENTANTE_DA_IMOBILIARIA = "7175dde2-a394-5bbb-971d-a0d5300acc35";
+
 async function assinaturaDaTela(contratoId: string, partes: Awaited<ReturnType<typeof participantes>>, m: (typeof MODELOS_CONTRATO)[ModeloContrato]): Promise<AssinaturaTela> {
   const a = await prisma.contratos_cv_assinaturas.findFirst({ where: { contrato_id: contratoId, status: { in: ["enviado", "assinado", "cancelado"] } }, orderBy: { criado_em: "desc" } });
+  const rep = await prisma.parceiros.findUnique({ where: { id: REPRESENTANTE_DA_IMOBILIARIA }, select: { nome: true, telefone: true, email: true, cpf: true, data_nascimento: true } });
+  const paraAssinar = (p: { nome: string; telefone: string | null; email: string | null; cpf: string | null }, nascimento: Date | null, papel: string, role: string): SignatarioForm => ({
+    nome: p.nome,
+    email: p.email ?? "",
+    cpf: p.cpf ?? "",
+    telefone: p.telefone ?? "",
+    nascimento: nascimento ? nascimento.toISOString().slice(0, 10) : "",
+    papel,
+    role,
+    canal: p.email?.includes("@") ? "email" : "whatsapp"
+  });
+  const daTransacao = (partes?.pessoas ?? []).map((p) => paraAssinar(p, p.nascimento, p.papel, p.tipo === "corretor" ? "broker" : p.papel === m.dono ? "seller" : "buyer"));
   return {
     configurado: clicksignConfigurado(),
     teste: clicksignDeTeste(),
-    sugeridos: (partes?.pessoas ?? []).map((p) => ({
-      nome: p.nome,
-      email: p.email ?? "",
-      cpf: p.cpf ?? "",
-      telefone: p.telefone ?? "",
-      nascimento: p.nascimento ? p.nascimento.toISOString().slice(0, 10) : "",
-      papel: p.papel,
-      role: p.tipo === "corretor" ? "broker" : p.papel === m.dono ? "seller" : "buyer",
-      canal: p.email?.includes("@") ? ("email" as const) : ("whatsapp" as const)
-    })),
+    sugeridos: rep ? incluirImobiliaria(daTransacao, paraAssinar(rep, rep.data_nascimento, "JV Imobiliária", "intervening")) : daTransacao,
     pendente: [],
     envio: a
       ? { status: a.status, versao: a.versao_numero, em: a.criado_em.toISOString(), por: a.criado_por_nome, aviso: a.aviso, temPdf: !!a.pdf_assinado_caminho, signatarios: a.signatarios as unknown as Signatario[] }

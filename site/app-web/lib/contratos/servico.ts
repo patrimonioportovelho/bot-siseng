@@ -11,6 +11,8 @@ import { conferirContrato, type ItemConferencia } from "@/lib/contratos/conferen
 import { aplicarEdicao, paragrafosEditaveis, retocarContrato, type ItemEditado } from "@/lib/contratos/docx";
 import { docxParaPdf } from "@/lib/contratos/pdf";
 import { clausulasMudadas, itensMudados, semNumero } from "@/lib/contratos/blocos";
+import { clicksignConfigurado, clicksignDeTeste } from "@/lib/clicksign/api";
+import type { Signatario, SignatarioForm } from "@/lib/contratos/signatarios";
 
 // Fluxo controlado dos contratos (compra e venda e locação sem administração) no administrativo. Toda operação que muda algo exige o PIN de quem
 // age e entra na linha do tempo encadeada. Quem pode agir é decidido nas ações (acesso de edição em Compra e Venda).
@@ -143,6 +145,7 @@ export type EdicaoCadastro = { quando: string; quem: string | null; o_que: strin
 
 export type ContratoTela = {
   modelo: ModeloContrato;
+  assinatura: AssinaturaTela | null;
   contrato: null | {
     id: string;
     status: string;
@@ -177,18 +180,18 @@ async function participantes(transacaoId: string, modelo: ModeloContrato) {
       id: true,
       imovel_id: true,
       id_legado: true,
-      imoveis: { select: { endereco: true, imoveis_proprietarios: { orderBy: { ordem: "asc" }, select: { clientes: { select: { id: true, nome: true, telefone: true, email: true } } } } } },
-      transacoes_contrapartes: { orderBy: { ordem: "asc" }, select: { clientes: { select: { id: true, nome: true, telefone: true, email: true } } } },
-      parceiros_transacoes_corretor_proprietario_idToparceiros: { select: { id: true, nome: true, telefone: true, email: true } },
-      parceiros_transacoes_corretor_contraparte_idToparceiros: { select: { id: true, nome: true, telefone: true, email: true } },
-      parceiros_transacoes_parceiro_externo_idToparceiros: { select: { id: true, nome: true, telefone: true, email: true } }
+      imoveis: { select: { endereco: true, imoveis_proprietarios: { orderBy: { ordem: "asc" }, select: { clientes: { select: { id: true, nome: true, telefone: true, email: true, cpf: true, data_nascimento: true } } } } } },
+      transacoes_contrapartes: { orderBy: { ordem: "asc" }, select: { clientes: { select: { id: true, nome: true, telefone: true, email: true, cpf: true, data_nascimento: true } } } },
+      parceiros_transacoes_corretor_proprietario_idToparceiros: { select: { id: true, nome: true, telefone: true, email: true, cpf: true, data_nascimento: true } },
+      parceiros_transacoes_corretor_contraparte_idToparceiros: { select: { id: true, nome: true, telefone: true, email: true, cpf: true, data_nascimento: true } },
+      parceiros_transacoes_parceiro_externo_idToparceiros: { select: { id: true, nome: true, telefone: true, email: true, cpf: true, data_nascimento: true } }
     }
   });
   if (!t) return null;
   const clientes = [
     ...(t.imoveis?.imoveis_proprietarios.map((v) => ({ ...v.clientes, papel: m.dono as string })) ?? []),
     ...t.transacoes_contrapartes.map((v) => ({ ...v.clientes, papel: m.outro as string }))
-  ].map((c) => ({ tipo: "cliente" as const, id: c.id, nome: c.nome, papel: c.papel, telefone: c.telefone, email: c.email }));
+  ].map((c) => ({ tipo: "cliente" as const, id: c.id, nome: c.nome, papel: c.papel, telefone: c.telefone, email: c.email, cpf: c.cpf, nascimento: c.data_nascimento }));
   const vistos = new Set<string>();
   const corretores = [
     { p: t.parceiros_transacoes_corretor_proprietario_idToparceiros, papel: m.corretorDono as string },
@@ -196,7 +199,7 @@ async function participantes(transacaoId: string, modelo: ModeloContrato) {
     { p: t.parceiros_transacoes_parceiro_externo_idToparceiros, papel: "Parceiro externo" }
   ]
     .filter((x) => x.p && !vistos.has(x.p.id) && vistos.add(x.p.id))
-    .map((x) => ({ tipo: "corretor" as const, id: x.p!.id, nome: x.p!.nome, papel: x.papel, telefone: x.p!.telefone, email: x.p!.email }));
+    .map((x) => ({ tipo: "corretor" as const, id: x.p!.id, nome: x.p!.nome, papel: x.papel, telefone: x.p!.telefone, email: x.p!.email, cpf: x.p!.cpf, nascimento: x.p!.data_nascimento }));
   return { t, pessoas: [...clientes, ...corretores] };
 }
 
@@ -227,6 +230,34 @@ function mudancasDoLog(entidade: string, antes: unknown, depois: unknown, rotulo
     .map(([k, c]) => `${k === "valor_transacao" ? rotuloValor : c.rotulo}: ${valorLog(a[k], c.moeda)} → ${valorLog(d[k], c.moeda)}`);
 }
 
+export type AssinaturaTela = {
+  configurado: boolean;
+  teste: boolean;
+  sugeridos: SignatarioForm[];
+  envio: { status: string; versao: number; em: string; por: string | null; aviso: string | null; temPdf: boolean; signatarios: Signatario[] } | null;
+};
+
+async function assinaturaDaTela(contratoId: string, partes: Awaited<ReturnType<typeof participantes>>, m: (typeof MODELOS_CONTRATO)[ModeloContrato]): Promise<AssinaturaTela> {
+  const a = await prisma.contratos_cv_assinaturas.findFirst({ where: { contrato_id: contratoId, status: { in: ["enviado", "assinado", "cancelado"] } }, orderBy: { criado_em: "desc" } });
+  return {
+    configurado: clicksignConfigurado(),
+    teste: clicksignDeTeste(),
+    sugeridos: (partes?.pessoas ?? []).map((p) => ({
+      nome: p.nome,
+      email: p.email ?? "",
+      cpf: p.cpf ?? "",
+      telefone: p.telefone ?? "",
+      nascimento: p.nascimento ? p.nascimento.toISOString().slice(0, 10) : "",
+      papel: p.papel,
+      role: p.tipo === "corretor" ? "broker" : p.papel === m.dono ? "seller" : "buyer",
+      canal: p.email?.includes("@") ? ("email" as const) : ("whatsapp" as const)
+    })),
+    envio: a
+      ? { status: a.status, versao: a.versao_numero, em: a.criado_em.toISOString(), por: a.criado_por_nome, aviso: a.aviso, temPdf: !!a.pdf_assinado_caminho, signatarios: a.signatarios as unknown as Signatario[] }
+      : null
+  };
+}
+
 // Tudo que a tela do bloco "Contrato" precisa.
 export async function carregarContrato(transacaoId: string, modelo: ModeloContrato): Promise<ContratoTela> {
   const m = MODELOS_CONTRATO[modelo];
@@ -237,7 +268,7 @@ export async function carregarContrato(transacaoId: string, modelo: ModeloContra
     prisma.documentos_gerados.findMany({ where: { entidade_tipo: "transacao", entidade_id: transacaoId, tipo_documento: m.tipoDocumento, status: "Sucesso", NOT: { arquivo_caminho: { startsWith: "contratos-cv/" } } }, orderBy: { gerado_em: "desc" }, select: { id: true, gerado_em: true } })
   ]);
   const destinatarios = (partes?.pessoas ?? []).map((p) => ({ tipo: p.tipo, id: p.id, nome: p.nome, papel: p.papel, whatsapp: !!numeroWhatsapp((p.telefone ?? "").replace(/\D/g, "")), email: !!p.email?.includes("@") }));
-  const base: ContratoTela = { modelo, contrato: null, conferencia, versoes: [], eventos: [], cadeia: null, cadastro: null, destinatarios, antigos: antigos.map((a) => ({ id: a.id, em: a.gerado_em.toISOString() })) };
+  const base: ContratoTela = { modelo, assinatura: null, contrato: null, conferencia, versoes: [], eventos: [], cadeia: null, cadastro: null, destinatarios, antigos: antigos.map((a) => ({ id: a.id, em: a.gerado_em.toISOString() })) };
   if (!c) return base;
 
   const [versoes, eventos, cadeia] = await Promise.all([
@@ -281,6 +312,7 @@ export async function carregarContrato(transacaoId: string, modelo: ModeloContra
 
   return {
     ...base,
+    assinatura: c.modelo === "compra_venda" ? await assinaturaDaTela(c.id, partes, m) : null,
     contrato: {
       id: c.id,
       status: c.status,
@@ -618,6 +650,7 @@ export async function cancelar(ator: Ator, contratoId: string, motivo: string, p
   const m = motivo.replace(/\s+/g, " ").trim();
   if (m.length < 10) return { ok: false, erro: "Explique o motivo (pelo menos 10 caracteres)." };
   const c = await doProcesso(contratoId);
+  if (c?.status === "em_assinatura") return { ok: false, erro: "Cancele primeiro o envio para assinatura." };
   if (!c || c.status === "assinado" || c.status === "cancelado") return { ok: false, erro: "Este contrato não pode ser cancelado." };
   await prisma.$transaction(async (tx) => {
     await tx.contratos_cv.update({ where: { id: c.id }, data: { status: "cancelado", updated_at: new Date() } });

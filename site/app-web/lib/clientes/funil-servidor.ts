@@ -132,6 +132,7 @@ export async function carregarSinais(ids: string[] | null): Promise<Map<string, 
     const c = contratoDe.get(transacaoId);
     if (c?.status === "em_edicao") return c.versao_atual > 0 ? `minuta ${c.versao_atual}` : "contrato aberto";
     if (c?.status === "definitivo") return "aguardando assinatura";
+    if (c?.status === "em_assinatura") return "em assinatura";
     if (status?.startsWith(prefixoElaboracao)) return "elaboração do contrato";
     const ponto = andamento?.toLowerCase() ?? null;
     return ponto === "elaboração" ? "elaboração do contrato" : (ponto ?? (c ? "assinado" : null));

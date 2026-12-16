@@ -18,6 +18,8 @@ import { SeloHonorario } from "@/components/selo-honorario";
 import { atualizarTransacaoAction, apagarTransacaoAction, gerarBoletosAction, alternarBoletoEmitidoAction } from "../actions";
 
 export const dynamic = "force-dynamic";
+// o envio para assinatura faz várias chamadas à Clicksign
+export const maxDuration = 60;
 
 function dataInput(d: Date | null) {
   if (!d) return "";

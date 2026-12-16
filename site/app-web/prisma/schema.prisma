@@ -2539,3 +2539,24 @@ model marketing_producao_eventos {
 
   @@index([producao_id, criado_em], map: "idx_marketing_producao_eventos_producao")
 }
+
+model contratos_cv_assinaturas {
+  id                    String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  contrato_id           String    @db.Uuid
+  versao_numero         Int
+  status                String    @default("preparando")
+  envelope_id           String?
+  documento_id          String?
+  signatarios           Json      @default("[]")
+  aviso                 String?
+  criado_por            String?   @db.Uuid
+  criado_por_nome       String?
+  criado_em             DateTime  @default(now()) @db.Timestamptz(6)
+  finalizado_em         DateTime? @db.Timestamptz(6)
+  pdf_assinado_caminho  String?
+  pdf_assinado_sha256   String?
+  updated_at            DateTime  @default(now()) @db.Timestamptz(6)
+
+  @@index([contrato_id, criado_em(sort: Desc)], map: "idx_contratos_cv_assinaturas_contrato")
+  @@index([documento_id], map: "idx_contratos_cv_assinaturas_documento")
+}

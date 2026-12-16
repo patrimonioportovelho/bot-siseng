@@ -3,6 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { requireAdminSession, requireEdicao, logAlteracao } from "@/lib/auth";
 import * as svc from "@/lib/contratos/servico";
+import * as ass from "@/lib/contratos/assinatura";
+import type { SignatarioForm } from "@/lib/contratos/signatarios";
 import { prisma } from "@/lib/prisma";
 import { MODELOS_CONTRATO, modeloDaTransacao } from "@/lib/contratos/modelos";
 
@@ -77,4 +79,24 @@ export async function cancelarContratoAction(transacaoId: string, contratoId: st
 }
 export async function marcarAssinadoAction(transacaoId: string, contratoId: string, data: string, obs: string, pin: string) {
   return rodar(transacaoId, "assinado", (a) => svc.marcarAssinado(a, contratoId, data, obs, pin), contratoId);
+}
+
+// --- Assinatura pela Clicksign ---
+export async function enviarAssinaturaAction(transacaoId: string, contratoId: string, lista: SignatarioForm[], pin: string) {
+  return rodar(transacaoId, "assinatura_enviar", (a) => ass.enviarParaAssinatura(a, contratoId, lista, pin), contratoId);
+}
+export async function reenviarConvitesAction(transacaoId: string, contratoId: string, pin: string) {
+  return rodar(transacaoId, "assinatura_reenviar", (a) => ass.reenviarConvites(a, contratoId, pin), contratoId);
+}
+export async function cancelarEnvioAssinaturaAction(transacaoId: string, contratoId: string, motivo: string, pin: string) {
+  return rodar(transacaoId, "assinatura_cancelar", (a) => ass.cancelarEnvio(a, contratoId, motivo, pin), contratoId);
+}
+export async function atualizarAssinaturaAction(transacaoId: string, contratoId: string) {
+  return rodar(transacaoId, "assinatura_consultar", () => ass.sincronizar(contratoId), contratoId);
+}
+export async function abrirAssinadoAction(transacaoId: string, contratoId: string) {
+  return rodar(transacaoId, "assinatura_ver", (a) => ass.abrirAssinado(a, contratoId), contratoId);
+}
+export async function testarClicksignAction(transacaoId: string, contratoId: string) {
+  return rodar(transacaoId, "assinatura_testar", () => ass.testarConexao(), contratoId);
 }

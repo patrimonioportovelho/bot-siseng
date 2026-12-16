@@ -16,11 +16,13 @@ import {
   salvarEdicaoAction
 } from "@/app/transacoes/[id]/contrato-actions";
 import { EditorDocumento } from "@/components/editor-contrato";
+import { AssinaturaClicksign } from "@/components/assinatura-clicksign";
 import { MODELOS_CONTRATO } from "@/lib/contratos/modelos";
 
 const STATUS: Record<string, string> = {
   em_edicao: "Em edição",
   definitivo: "Definitivo — aguardando assinatura",
+  em_assinatura: "Enviado para assinatura",
   assinado: "Assinado",
   cancelado: "Cancelado"
 };
@@ -36,7 +38,13 @@ const EVENTO: Record<string, string> = {
   reaberto: "reabriu para edição",
   reativado: "reativou o contrato",
   cancelado: "cancelou o contrato",
-  assinado_manual: "marcou como assinado"
+  assinado_manual: "marcou como assinado",
+  enviado_assinatura: "enviou para assinatura pela Clicksign",
+  convites_reenviados: "reenviou os convites de assinatura",
+  envio_cancelado: "cancelou o envio para assinatura",
+  assinou: "— assinatura recebida",
+  recusou: "— recusa recebida",
+  assinado_clicksign: "— contrato assinado por todos (Clicksign)"
 };
 
 const fmt = (iso: string) => new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Porto_Velho", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -61,6 +69,8 @@ function detalheDoEvento(d: Record<string, unknown>): string {
   if (d.motivo) partes.push(`motivo: ${d.motivo}`);
   if (d.data) partes.push(`data: ${fmtData(String(d.data))}`);
   if (d.obs) partes.push(`obs: ${d.obs}`);
+  if (d.signatario) partes.push(`${d.signatario}${d.papel ? ` (${d.papel})` : ""}`);
+  if (Array.isArray(d.signatarios)) partes.push((d.signatarios as string[]).join(", "));
   return partes.join(" · ");
 }
 
@@ -191,7 +201,7 @@ export function ContratoCV({ transacaoId, dados, podeEditar, avisoInicial }: { t
     { n: "Edição", ok: true },
     { n: "Minuta", ok: temMinuta },
     { n: "Envio", ok: dados.eventos.some((e) => e.tipo === "versao_enviada") },
-    { n: "Definitivo", ok: c.status === "definitivo" || c.status === "assinado" },
+    { n: "Definitivo", ok: ["definitivo", "em_assinatura", "assinado"].includes(c.status) },
     { n: "Assinado", ok: c.status === "assinado" }
   ];
   const errosConf = dados.conferencia.erros > 0;
@@ -296,7 +306,7 @@ export function ContratoCV({ transacaoId, dados, podeEditar, avisoInicial }: { t
           )}
           {c.status === "definitivo" && (
             <>
-              <button type="button" className={BTN_PRINCIPAL} onClick={() => pedir({ titulo: "Marcar como assinado", texto: "Use depois que as partes assinarem (a assinatura eletrônica ainda não está integrada). A data da assinatura é lançada agora, manualmente.", campo: "assinatura", confirmar: "Marcar assinado", executar: (p, x) => marcarAssinadoAction(transacaoId, c.id, x.data, x.obs, p) })}>
+              <button type="button" className={BTN_PRINCIPAL} onClick={() => pedir({ titulo: "Marcar como assinado", texto: "Use quando a assinatura foi feita fora do sistema (no cartório ou no papel). Pela Clicksign, o contrato é marcado sozinho.", campo: "assinatura", confirmar: "Marcar assinado", executar: (p, x) => marcarAssinadoAction(transacaoId, c.id, x.data, x.obs, p) })}>
                 Marcar como assinado
               </button>
               <button type="button" className={BTN_NEUTRO} onClick={() => pedir({ titulo: "Reabrir para edição", texto: "Volta o contrato para edição. O definitivo anterior continua guardado no histórico.", campo: "motivo", confirmar: "Reabrir", executar: (p, x) => reabrirContratoAction(transacaoId, c.id, x.motivo, p) })}>
@@ -317,6 +327,10 @@ export function ContratoCV({ transacaoId, dados, podeEditar, avisoInicial }: { t
         </div>
       )}
       {podeEditar && emEdicao && errosConf && <p className="text-xs text-red-700 -mt-3">Corrija os itens marcados com ✕ para poder gerar.</p>}
+
+      {dados.assinatura && (c.status === "definitivo" || c.status === "em_assinatura" || c.status === "assinado" || dados.assinatura.envio) && (
+        <AssinaturaClicksign transacaoId={transacaoId} contratoId={c.id} status={c.status} dados={dados.assinatura} podeEditar={podeEditar} pedir={pedir} />
+      )}
 
       <div>
         <h4 className="text-sm font-semibold text-gray-800 mb-2">Versões</h4>

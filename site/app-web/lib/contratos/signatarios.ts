@@ -43,9 +43,9 @@ export function problemasDoSignatario(s: SignatarioForm): string[] {
   return p;
 }
 
-export function problemasDoEnvio(lista: SignatarioForm[]): string[] {
+export function problemasDoEnvio(lista: SignatarioForm[], minimo = 2): string[] {
   const p: string[] = [];
-  if (lista.length < 2) p.push("São necessárias pelo menos duas pessoas para assinar.");
+  if (lista.length < minimo) p.push(minimo > 1 ? "São necessárias pelo menos duas pessoas para assinar." : "Inclua ao menos uma pessoa para assinar.");
   for (const s of lista) {
     const erros = problemasDoSignatario(s);
     if (erros.length) p.push(`${s.nome.trim() || s.papel}: ${erros.join(", ")}.`);

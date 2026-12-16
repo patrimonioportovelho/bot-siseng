@@ -7,6 +7,7 @@ import { GraficoFluxoCaixa } from "@/components/grafico-fluxo-caixa";
 import { GraficoPizza } from "@/components/grafico-pizza";
 import { DashboardSaude } from "@/components/dashboard-saude";
 import { DashboardContratos } from "@/components/dashboard-contratos";
+import { DashboardGestoesDocs } from "@/components/dashboard-gestoes-docs";
 import { prisma } from "@/lib/prisma";
 import {
   formatMoeda,
@@ -1249,6 +1250,8 @@ export default async function DashboardPage({
       </div>
 
       <DashboardContratos lojasFiltro={lojasFiltro} />
+
+      <DashboardGestoesDocs lojasFiltro={lojasFiltro} />
 
       <DashboardFinanciamento
         dados={dadosFinanciamento}

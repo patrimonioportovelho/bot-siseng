@@ -240,8 +240,8 @@ export function PortalDesempenho({ d }: { d: DesempenhoCorretor }) {
                     </div>
                   ))}
               </div>
-              <Link href="/portal/captacao" className="text-[11px] text-primary font-semibold hover:underline inline-block mt-3">
-                Abrir o quadro da Ficha de Captação →
+              <Link href="/portal/gestao" className="text-[11px] text-primary font-semibold hover:underline inline-block mt-3">
+                Abrir o quadro de Gestão dos Imóveis →
               </Link>
             </div>
           )}

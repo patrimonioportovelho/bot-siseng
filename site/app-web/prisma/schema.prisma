@@ -2473,7 +2473,9 @@ model pin_redefinicoes {
 model contratos_cv {
   modelo       String    @default("compra_venda")
   id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  transacao_id   String    @unique @db.Uuid
+  transacao_id   String?   @unique @db.Uuid
+  // ficha de captação e contrato de gestão: o documento pertence à gestão (um ou outro, nunca os dois)
+  gestao_id      String?   @unique @db.Uuid
   status         String    @default("em_edicao")
   ajustes        Json      @default("{\"clausulas\": []}")
   versao_atual   Int       @default(0)

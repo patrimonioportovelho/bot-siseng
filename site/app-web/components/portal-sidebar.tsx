@@ -17,6 +17,8 @@ export function PortalSidebar() {
   // em toda e qualquer página do portal, já que todas começam com "/portal".
   function estaAtivo(href: string) {
     if (href === "/portal") return pathname === "/portal";
+    // a ficha nova continua em /portal/captacao/novo, mas pertence a Gestão dos Imóveis
+    if (href === "/portal/gestao" && pathname?.startsWith("/portal/captacao")) return true;
     return pathname?.startsWith(href) ?? false;
   }
 

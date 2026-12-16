@@ -100,7 +100,7 @@ export async function carregarSinais(ids: string[] | null): Promise<Map<string, 
       }
     }),
     // ponto em que está o contrato de compra e venda controlado (minuta, definitivo, assinado)
-    prisma.contratos_cv.findMany({ where: { status: { not: "cancelado" } }, select: { transacao_id: true, status: true, versao_atual: true } })
+    prisma.contratos_cv.findMany({ where: { status: { not: "cancelado" }, transacao_id: { not: null } }, select: { transacao_id: true, status: true, versao_atual: true } })
   ]);
 
   const mapa = new Map<string, SinaisCliente>();

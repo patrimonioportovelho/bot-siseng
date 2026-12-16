@@ -1392,6 +1392,15 @@ export async function preencherContrato(tipoDocumento: "contrato_compra_venda" |
   return preencherTemplate(ARQUIVO_TEMPLATE[tipoDocumento], dados);
 }
 
+// Ficha de captação e contrato de gestão também passam pelo fluxo controlado (edição, versões, assinatura).
+export type TipoDocGestao = "ficha_captacao" | "contrato_gestao";
+export async function montarDadosGestaoDoc(tipoDocumento: TipoDocGestao, gestaoId: string): Promise<Record<string, unknown>> {
+  return montarDadosDoMerge(tipoDocumento, gestaoId);
+}
+export async function preencherGestaoDoc(tipoDocumento: TipoDocGestao, dados: Record<string, unknown>): Promise<Buffer> {
+  return preencherTemplate(ARQUIVO_TEMPLATE[tipoDocumento], dados);
+}
+
 export async function converterSeConfigurado(docx: Buffer): Promise<{ buffer: Buffer; extensao: "pdf" | "docx" }> {
   return DOCUMENT_CONVERTER_URL ? converterParaPdf(docx) : { buffer: docx, extensao: "docx" };
 }

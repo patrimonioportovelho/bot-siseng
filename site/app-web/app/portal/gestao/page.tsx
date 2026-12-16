@@ -2,30 +2,42 @@ import Link from "next/link";
 import { requirePortalSession } from "@/lib/portal-auth";
 import { PortalHeader } from "@/components/portal-header";
 import { PortalRascunhoAviso } from "@/components/portal-rascunho-aviso";
+import { GestaoKanbanCorretor } from "@/components/gestao-kanban-corretor";
 import { prisma } from "@/lib/prisma";
-import { formatDataCalendario } from "@/lib/format";
-import { labelColuna } from "@/lib/gestoes/opcoes";
 
 export const dynamic = "force-dynamic";
 
-// O Contrato de Gestão não tem um estágio "concluído" — o quadro (kanban) só
-// percorre 5 colunas (ver lib/gestoes/opcoes.ts) e o corretor acompanha isso
-// aqui, sempre. Só sai da lista se for excluída/cancelada (excluido=true).
+// Gestão dos Imóveis do corretor: fichas de captação e contratos de gestão no mesmo quadro do administrativo.
+// Quem move os cards é o administrativo; aqui só se acompanha. Só sai da lista o que for excluído.
 export default async function PortalGestaoPage() {
   const session = await requirePortalSession();
 
   const gestoes = await prisma.gestoes.findMany({
-    where: { parceiro_id: session.parceiroId, excluido: false, tipo: "gestao" },
+    where: { parceiro_id: session.parceiroId, excluido: false },
     orderBy: { created_at: "desc" },
     select: {
       id: true,
-      id_legado: true,
       coluna: true,
-      created_at: true,
+      tipo: true,
+      valor_venda: true,
+      chave_posse: true,
       clientes: { select: { nome: true } },
-      imoveis: { select: { endereco: true, anuncio_id: true, anuncio_url: true } }
+      parceiros: { select: { nome: true } },
+      imoveis: { select: { endereco: true, id_legado: true, anuncio_id: true } }
     }
   });
+
+  const cards = gestoes.map((g) => ({
+    id: g.id,
+    coluna: g.coluna,
+    tipo: g.tipo,
+    endereco: g.imoveis?.endereco ?? g.imoveis?.id_legado ?? "Sem endereço",
+    cliente: g.clientes?.nome ?? null,
+    corretor: g.parceiros?.nome ?? null,
+    valorVenda: g.valor_venda === null ? null : Number(g.valor_venda),
+    chavePosse: g.chave_posse,
+    anuncioId: g.imoveis?.anuncio_id ?? null
+  }));
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -37,60 +49,27 @@ export default async function PortalGestaoPage() {
         </Link>
 
         <div className="flex items-center justify-between gap-3 mb-1 flex-wrap">
-          <div className="text-lg font-bold text-gray-900">Contrato de Gestão</div>
-          <Link
-            href="/portal/gestao/novo"
-            className="text-xs bg-primary text-white rounded-lg px-4 py-2 font-semibold hover:opacity-90"
-          >
-            + Novo contrato
-          </Link>
+          <div className="text-lg font-bold text-gray-900">Gestão dos Imóveis</div>
+          <div className="flex gap-2 flex-wrap">
+            <Link href="/portal/captacao/novo" className="text-xs bg-white border border-gray-300 text-gray-700 rounded-lg px-4 py-2 font-semibold hover:bg-gray-50">
+              + Nova ficha de captação
+            </Link>
+            <Link href="/portal/gestao/novo" className="text-xs bg-primary text-white rounded-lg px-4 py-2 font-semibold hover:opacity-90">
+              + Novo contrato de gestão
+            </Link>
+          </div>
         </div>
         <p className="text-xs text-gray-500 mb-4">
-          Imóvel sem exclusividade? Use a <Link href="/portal/captacao" className="text-primary underline">Ficha de Captação</Link>. Suas gestões — o estágio muda aqui conforme o administrativo avança no quadro (Captação, Gestão Ativa,
-          Comercialização, Visitas, Proposta/Negociação).
+          Ficha de captação é para imóvel sem exclusividade; contrato de gestão, para imóvel com exclusividade. Os cards mudam de coluna aqui conforme o
+          administrativo avança. Clique em um card para abrir os detalhes e o documento.
         </p>
 
-        <div className="mb-4">
+        <div className="mb-4 flex flex-col gap-2">
+          <PortalRascunhoAviso chave="sis_rascunho_captacao" href="/portal/captacao/novo" label="ficha de captação" />
           <PortalRascunhoAviso chave="sis_rascunho_gestao" href="/portal/gestao/novo" label="contrato de gestão" />
         </div>
 
-        {gestoes.length === 0 ? (
-          <div className="bg-white border border-gray-200 rounded-xl p-6 text-center">
-            <p className="text-xs text-gray-400">Nenhum contrato de gestão no momento.</p>
-          </div>
-        ) : (
-          <div className="grid gap-2 md:grid-cols-2 2xl:grid-cols-3 items-start">
-            {gestoes.map((g) => (
-              <div key={g.id} className="bg-white border border-gray-200 rounded-xl p-4">
-                <div className="flex items-center justify-between gap-3 flex-wrap mb-1">
-                  <span className="text-sm font-semibold text-gray-800">
-                    {g.imoveis?.endereco ?? "Imóvel sem endereço"}
-                  </span>
-                  <span className="text-[11px] font-semibold px-2 py-1 rounded-lg border bg-blue-50 text-blue-700 border-blue-200 whitespace-nowrap">
-                    {labelColuna(g.coluna)}
-                  </span>
-                </div>
-                <div className="text-[11px] text-gray-400">
-                  {g.id_legado ?? g.id} · cadastrado em {formatDataCalendario(g.created_at)}
-                  {g.clientes?.nome && <> · Cliente: {g.clientes.nome}</>}
-                </div>
-                {g.imoveis?.anuncio_id && (
-                  <div className="text-[11px] text-green-700 mt-1">
-                    🌐 Anunciado no site · ID {g.imoveis.anuncio_id}
-                    {g.imoveis.anuncio_url && (
-                      <>
-                        {" · "}
-                        <a href={g.imoveis.anuncio_url} target="_blank" rel="noreferrer" className="text-primary underline">
-                          Abrir anúncio ↗
-                        </a>
-                      </>
-                    )}
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
+        <GestaoKanbanCorretor cards={cards} />
       </div>
     </div>
   );

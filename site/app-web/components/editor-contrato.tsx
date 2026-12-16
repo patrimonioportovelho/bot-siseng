@@ -31,7 +31,8 @@ export function EditorDocumento({
   paragrafos,
   erroCarga,
   aoFechar,
-  salvar
+  salvar,
+  semPin = false
 }: {
   numero: number;
   somenteLeitura: boolean;
@@ -39,6 +40,7 @@ export function EditorDocumento({
   erroCarga: string;
   aoFechar: () => void;
   salvar: (itens: ItemParaSalvar[], pin: string) => Promise<{ ok: true } | { ok: false; erro: string }>;
+  semPin?: boolean;
 }) {
   const [linhas, setLinhas] = useState<Linha[] | null>(null);
   const [historico, setHistorico] = useState<Linha[][]>([]);
@@ -289,8 +291,8 @@ export function EditorDocumento({
       <div className="bg-white rounded-xl shadow-xl w-full max-w-4xl h-[92vh] flex flex-col">
         <div className="px-5 py-3 border-b border-gray-200 flex items-start gap-3">
           <div className="flex-1">
-            <h4 className="text-base font-bold text-gray-900">{somenteLeitura ? `Texto da versão ${numero}` : `Editar o texto da minuta ${numero}`}</h4>
-            <p className="text-[11px] text-gray-500">{somenteLeitura ? "Somente leitura." : `Arraste pelos ⠿ para mudar cláusulas e itens de lugar: a numeração se acerta sozinha. Ao salvar, vira a minuta ${numero + 1}, com o seu nome e o PIN.`}</p>
+            <h4 className="text-base font-bold text-gray-900">{somenteLeitura ? `Texto da versão ${numero}` : `Editar o texto da ${semPin ? "versão" : "minuta"} ${numero}`}</h4>
+            <p className="text-[11px] text-gray-500">{somenteLeitura ? "Somente leitura." : `Arraste pelos ⠿ para mudar cláusulas e itens de lugar: a numeração se acerta sozinha. Ao salvar, vira a versão ${numero + 1}, com o seu nome${semPin ? "" : " e o PIN"}.`}</p>
           </div>
           <button type="button" className={BTN_NEUTRO} onClick={fechar}>
             Fechar
@@ -337,7 +339,7 @@ export function EditorDocumento({
           <div className="px-5 py-3 border-t border-gray-200 flex items-center gap-3 flex-wrap">
             <span className="text-xs text-gray-600 flex-1 min-w-[200px]">{mudou ? `${alterados} alterado(s), ${incluidos} incluído(s), ${removidos} removido(s), ${foraDoLugar.size} movido(s)` : "Nenhuma alteração ainda."}</span>
             {erro && <span className="text-xs text-red-700 w-full order-last">{erro}</span>}
-            <input
+            {!semPin && <input
               className="w-24 border border-gray-300 rounded-lg px-3 py-1.5 text-sm outline-none focus:border-primary"
               type="password"
               inputMode="numeric"
@@ -348,9 +350,9 @@ export function EditorDocumento({
               onKeyDown={(e) => {
                 if (e.key === "Enter" && pin.length === 4 && mudou && !salvando) void gravar();
               }}
-            />
-            <button type="button" className={`${BTN} bg-primary text-white`} disabled={!mudou || pin.length !== 4 || salvando} onClick={() => void gravar()}>
-              {salvando ? "Salvando..." : `Salvar como minuta ${numero + 1}`}
+            />}
+            <button type="button" className={`${BTN} bg-primary text-white`} disabled={!mudou || (!semPin && pin.length !== 4) || salvando} onClick={() => void gravar()}>
+              {salvando ? "Salvando..." : `Salvar como ${semPin ? "versão" : "minuta"} ${numero + 1}`}
             </button>
           </div>
         )}

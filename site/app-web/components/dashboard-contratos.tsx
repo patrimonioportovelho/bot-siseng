@@ -33,7 +33,7 @@ async function carregar(lojasFiltro: string[]) {
 
   const indicadores = calcularIndicadores(
     contratos.map((c) => {
-      const t = vendaPorId.get(c.transacao_id)!;
+      const t = vendaPorId.get(c.transacao_id!)!;
       return {
         id: c.id,
         codigo: t.id_legado ?? "sem número",

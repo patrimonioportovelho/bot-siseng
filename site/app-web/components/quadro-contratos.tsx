@@ -8,7 +8,7 @@ type Perfil = ReturnType<typeof calcularPerfil>;
 const decimal = (v: number | null) => (v === null ? "—" : v.toLocaleString("pt-BR", { maximumFractionDigits: 1 }));
 const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
 
-function Numero({ rotulo, valor, nota }: { rotulo: string; valor: string; nota: string }) {
+export function Numero({ rotulo, valor, nota }: { rotulo: string; valor: string; nota: string }) {
   return (
     <div className="bg-gray-50 border border-gray-100 rounded-xl p-3">
       <div className="text-xs text-gray-500">{rotulo}</div>
@@ -18,11 +18,11 @@ function Numero({ rotulo, valor, nota }: { rotulo: string; valor: string; nota: 
   );
 }
 
-const Titulo = ({ children }: { children: React.ReactNode }) => <div className="text-xs font-semibold text-gray-600 mb-2">{children}</div>;
+export const Titulo = ({ children }: { children: React.ReactNode }) => <div className="text-xs font-semibold text-gray-600 mb-2">{children}</div>;
 const Vazio = ({ children }: { children: React.ReactNode }) => <p className="text-xs text-gray-400">{children}</p>;
 
 // Barras de uma série só: o número vai escrito ao lado, sem depender de cor.
-function Barras({ itens, total, vazio }: { itens: Contagem[]; total?: number; vazio: string }) {
+export function Barras({ itens, total, vazio }: { itens: Contagem[]; total?: number; vazio: string }) {
   const maior = Math.max(...itens.map((i) => i.vezes), 0);
   if (maior === 0) return <Vazio>{vazio}</Vazio>;
   return (

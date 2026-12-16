@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { TIPOS_IMOVEL } from "@/lib/imoveis/opcoes";
 import {
   ESTADOS_CIVIS,
@@ -226,7 +227,8 @@ export function PortalGestaoForm({
   const [dataFechamento, setDataFechamento] = useState(hojeISO());
 
   const [enviando, setEnviando] = useState(false);
-  const [resultado, setResultado] = useState<{ ok: true; url: string } | { ok: false; erro: string } | null>(null);
+  const router = useRouter();
+  const [resultado, setResultado] = useState<{ ok: true; gestaoId: string } | { ok: false; erro: string } | null>(null);
 
   const [rascunhoEncontrado, setRascunhoEncontrado] = useState<RascunhoGestao | null>(null);
   const [rascunhoSalvoAgora, setRascunhoSalvoAgora] = useState(false);
@@ -557,6 +559,8 @@ export function PortalGestaoForm({
         } catch {
           // ignora
         }
+        // vai para a tela do imóvel com o texto aberto para revisão
+        router.push(`/portal/gestao/${r.gestaoId}?editar=1`);
       }
     } catch (erro) {
       // Sem isso, qualquer erro que escape do try acima desaparecia sem
@@ -595,7 +599,7 @@ export function PortalGestaoForm({
     !erroCadastroCliente &&
     tipoImovel &&
     rua.trim().length > 0 &&
-    (captacao ? porcHonorario.trim().length > 0 : prazoDias.trim().length > 0);
+    (captacao ? porcHonorario.trim().length > 0 && Number(ficha.campos.validadeDias) > 0 : prazoDias.trim().length > 0);
 
   return (
     <div className="flex flex-col gap-5">
@@ -1257,12 +1261,12 @@ export function PortalGestaoForm({
       <div className="flex items-center gap-3 flex-wrap">
         <button
           type="button"
-          disabled={!podeGerar || enviando}
+          disabled={!podeGerar || enviando || Boolean(resultado?.ok)}
           onClick={handleGerar}
           className="bg-primary text-white rounded-lg px-5 py-2 text-sm font-semibold disabled:opacity-40 hover:opacity-90 disabled:cursor-wait inline-flex items-center justify-center gap-1.5"
         >
           {enviando && <span className="w-3 h-3 border-2 rounded-full animate-spin border-white/40 border-t-white shrink-0" />}
-          {enviando ? "Gerando..." : captacao ? "Gerar ficha de captação" : "Gerar contrato"}
+          {enviando ? "Preparando..." : captacao ? "Continuar: revisar a ficha" : "Continuar: revisar o contrato"}
         </button>
         <button
           type="button"
@@ -1271,18 +1275,10 @@ export function PortalGestaoForm({
         >
           Salvar rascunho
         </button>
+        {captacao && !(Number(ficha.campos.validadeDias) > 0) && <span className="text-xs text-amber-700">Preencha a Validade (dias): ela define o vencimento na agenda.</span>}
         {rascunhoSalvoAgora && <span className="text-xs text-green-700">Rascunho salvo.</span>}
         {erroCadastroCliente && <span className="text-xs text-red-600">{erroCadastroCliente}</span>}
-        {resultado?.ok && (
-          <a
-            href={resultado.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-xs text-primary underline font-semibold"
-          >
-            {captacao ? "Baixar ficha gerada" : "Baixar contrato gerado"}
-          </a>
-        )}
+        {resultado?.ok && <span className="text-xs text-green-700 font-semibold">Cadastrado. Abrindo o texto para revisão...</span>}
         {resultado && !resultado.ok && <span className="text-xs text-red-600">{resultado.erro}</span>}
       </div>
     </div>

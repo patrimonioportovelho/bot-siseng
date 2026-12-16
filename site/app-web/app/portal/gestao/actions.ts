@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { requirePortalSession } from "@/lib/portal-auth";
 import { logAlteracaoPortal } from "@/lib/auth";
 import { valorEditavelParaDecimal, percentualParaDecimal } from "@/lib/format";
-import { gerarDocumento } from "@/lib/documentos/gerar";
+import { gerarDoCadastro } from "@/lib/gestoes/documento";
 import { registrarEJogarErro } from "@/lib/erros";
 import { buscarClienteDuplicado, mensagemClienteDuplicado } from "@/lib/clientes/duplicidade";
 import { validarCpfCnpj } from "@/lib/clientes/validacao";
@@ -168,13 +168,11 @@ function validarCamposObrigatorios(clientesNovos: ClienteDigitado[]): string | n
 // duplicata do mesmo nome a cada contrato novo — cadastro existente nunca é
 // editado por aqui, só vinculado), cria os que forem realmente novos, cria o
 // registro de Gestão (Captação Exclusiva, primeira coluna do quadro de
-// Gestões em Atividades) com uma atividade já agendada de vencimento do
-// contrato, gera o .docx (reaproveitando o mesmo pipeline de
-// app/configuracoes) e registra tudo em logs_acesso/logs_alteracao para
+// Gestões em Atividades), prepara o texto para revisão (lib/gestoes/documento.ts) e registra tudo em logs_acesso/logs_alteracao para
 // auditoria.
 export async function gerarContratoGestaoAction(
   formData: FormData
-): Promise<{ ok: true; url: string } | { ok: false; erro: string }> {
+): Promise<{ ok: true; gestaoId: string } | { ok: false; erro: string }> {
   const session = await requirePortalSession();
 
   try {
@@ -221,6 +219,9 @@ export async function gerarContratoGestaoAction(
     })();
     const dataFechamento = data(formData, "data_fechamento") ?? new Date();
 
+    if (captacao && !(Number(ficha?.campos.validadeDias) > 0)) {
+      return { ok: false, erro: "Informe a validade da autorização em dias: é ela que põe o vencimento na agenda." };
+    }
     if (!tipoImovel || !rua) {
       return { ok: false, erro: "Preencha ao menos o tipo do imóvel e a rua." };
     }
@@ -452,37 +453,20 @@ export async function gerarContratoGestaoAction(
       })
       .catch((erro) => registrarEJogarErro({ entidadeTipo: "gestoes", acao: "criar_via_portal", erro }));
 
-    // Primeira atividade já nasce agendada: vencimento do contrato, direto
-    // no quadro/calendário/painel de Gestões — é assim que o vencimento cai
-    // sozinho no radar sem o corretor precisar lançar nada a mais.
-    const diasVencimento = captacao ? validadeFichaDias : prazoGestaoDias;
-    if (diasVencimento) {
-      await prisma.gestao_atividades.create({
-        data: {
-          gestao_id: gestao.id,
-          tipo: "vencimento_contrato",
-          titulo: captacao ? "Vencimento da autorização de comercialização (ficha de captação)" : "Vencimento do contrato de gestão",
-          data: new Date(dataFechamento.getTime() + diasVencimento * 24 * 60 * 60 * 1000),
-          feito: false
-        }
-      });
-    }
-
-    const url = await gerarDocumento({
-      tipoDocumento: captacao ? "ficha_captacao" : "contrato_gestao",
-      entidadeTipo: "gestao",
-      entidadeId: gestao.id
-    });
+    // O texto já fica preparado para o corretor revisar antes de gerar. O vencimento só entra na agenda quando todos
+    // assinarem (lib/gestoes/conclusao.ts). Se falhar aqui, a tela do imóvel oferece "Preparar documento".
+    const preparo = await gerarDoCadastro({ parceiroId: session.parceiroId, nome: session.nome }, gestao.id).catch(() => null);
+    if (!preparo?.ok) console.error("documento da gestão não preparado:", preparo?.erro ?? "erro");
 
     await logAlteracaoPortal({
       parceiroId: session.parceiroId,
       entidadeTipo: "gestoes",
       entidadeId: gestao.id,
       acao: captacao ? "gerar_ficha_captacao" : "gerar_contrato_gestao",
-      dadosDepois: { imovel: enderecoCompleto, cliente: principal.nome, url }
+      dadosDepois: { imovel: enderecoCompleto, cliente: principal.nome }
     });
 
-    return { ok: true, url };
+    return { ok: true, gestaoId: gestao.id };
   } catch (erro) {
     const mensagem = erro instanceof Error ? erro.message : String(erro);
     return { ok: false, erro: mensagem };

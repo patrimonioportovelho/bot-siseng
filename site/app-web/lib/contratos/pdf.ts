@@ -10,9 +10,14 @@ const desesc = (t: string) => t.replace(/&lt;/g, "<").replace(/&gt;/g, ">").repl
 
 type Estilo = { b: boolean; i: boolean; tam: number; cor: [number, number, number] };
 type Trecho = { texto: string; estilo: Estilo };
-type ParagrafoPdf = { trechos: Trecho[]; alinhamento: "left" | "right" | "center" | "justify"; esq: number; primeira: number; antes: number; depois: number; entrelinha: number };
+type ParagrafoPdf = { trechos: Trecho[]; alinhamento: "left" | "right" | "center" | "justify"; esq: number; primeira: number; antes: number; depois: number; entrelinha: number; fundo: [number, number, number] | null };
 
 const PADRAO_TAM = 11;
+// cor de fundo (parágrafo ou célula): os títulos dos modelos são brancos sobre faixa colorida
+const corDoFundo = (xml: string): [number, number, number] | null => {
+  const f = xml.match(/<w:shd [^>]*w:fill="([0-9A-Fa-f]{6})"/)?.[1];
+  return f ? ([0, 2, 4].map((i) => parseInt(f.slice(i, i + 2), 16) / 255) as [number, number, number]) : null;
+};
 const lig = (v: string | undefined) => v !== undefined && v !== "0" && v !== "false";
 
 function estiloDoRun(rpr: string): Estilo {
@@ -26,9 +31,7 @@ function estiloDoRun(rpr: string): Estilo {
   };
 }
 
-function lerParagrafos(docx: Buffer): ParagrafoPdf[] {
-  const xml = new PizZip(docx).file("word/document.xml")?.asText() ?? "";
-  const corpo = xml.slice(xml.indexOf("<w:body>"));
+function lerParagrafos(corpo: string): ParagrafoPdf[] {
   const out: ParagrafoPdf[] = [];
   for (const m of corpo.matchAll(/<w:p(?:\s[^>]*)?>[\s\S]*?<\/w:p>/g)) {
     const p = m[0];
@@ -53,9 +56,39 @@ function lerParagrafos(docx: Buffer): ParagrafoPdf[] {
       primeira,
       antes: Number(pPr.match(/<w:spacing[^>]*w:before="(\d+)"/)?.[1] ?? 0) / 20,
       depois: Number(pPr.match(/<w:spacing[^>]*w:after="(\d+)"/)?.[1] ?? 0) / 20,
-      entrelinha: linha
+      entrelinha: linha,
+      fundo: corDoFundo(pPr.replace(/<w:rPr>[\s\S]*?<\/w:rPr>/, ""))
     });
   }
+  return out;
+}
+
+type Celula = { largura: number; fundo: [number, number, number] | null; paragrafos: ParagrafoPdf[] };
+type BlocoPdf = { tipo: "paragrafo"; par: ParagrafoPdf } | { tipo: "tabela"; linhas: Celula[][] };
+
+// Corpo do documento na ordem: parágrafos soltos e tabelas (os modelos não têm tabela dentro de tabela).
+function lerBlocos(docx: Buffer): BlocoPdf[] {
+  const xml = new PizZip(docx).file("word/document.xml")?.asText() ?? "";
+  const corpo = xml.slice(xml.indexOf("<w:body>"));
+  const out: BlocoPdf[] = [];
+  let resto = 0;
+  const soltos = (trecho: string) => lerParagrafos(trecho).forEach((par) => out.push({ tipo: "paragrafo", par }));
+  for (const tbl of corpo.matchAll(/<w:tbl>[\s\S]*?<\/w:tbl>/g)) {
+    soltos(corpo.slice(resto, tbl.index));
+    resto = tbl.index + tbl[0].length;
+    const grade = [...tbl[0].matchAll(/<w:gridCol w:w="(\d+)"/g)].map((m) => Number(m[1]) / 20);
+    const linhas = [...tbl[0].matchAll(/<w:tr[ >][\s\S]*?<\/w:tr>/g)].map((tr) => {
+      let coluna = 0;
+      return [...tr[0].matchAll(/<w:tc>[\s\S]*?<\/w:tc>/g)].map((tc) => {
+        const span = Number(tc[0].match(/<w:gridSpan w:val="(\d+)"/)?.[1] ?? 1);
+        const largura = grade.slice(coluna, coluna + span).reduce((s, v) => s + v, 0);
+        coluna += span;
+        return { largura, fundo: corDoFundo(tc[0].match(/<w:tcPr>[\s\S]*?<\/w:tcPr>/)?.[0] ?? ""), paragrafos: lerParagrafos(tc[0]) };
+      });
+    });
+    out.push({ tipo: "tabela", linhas });
+  }
+  soltos(corpo.slice(resto));
   return out;
 }
 
@@ -108,7 +141,8 @@ export async function docxParaPdf(docx: Buffer, rodape: string): Promise<Buffer>
     bi: await pdf.embedFont(StandardFonts.HelveticaBoldOblique)
   };
   const suportados = new Set(fontes.n.getCharacterSet());
-  const limpar = (t: string) => [...t].map((c) => (suportados.has(c.codePointAt(0) ?? 0) ? c : c === " " ? " " : c === "‑" ? "-" : "?")).join("");
+  // o Word usa ligaduras ("ﬁ", "ﬂ") que a fonte do PDF não tem: viram as duas letras
+  const limpar = (t: string) => [...t.replace(/[\uFB00-\uFB06]/g, (c) => c.normalize("NFKC"))].map((c) => (suportados.has(c.codePointAt(0) ?? 0) ? c : c === " " ? " " : c === "‑" ? "-" : "?")).join("");
 
   const LARG = 595.28;
   const ALT = 841.89;
@@ -118,8 +152,8 @@ export async function docxParaPdf(docx: Buffer, rodape: string): Promise<Buffer>
   let pagina = pdf.addPage([LARG, ALT]);
   let y = ALT - TOPO;
 
-  for (const par of lerParagrafos(docx)) {
-    // palavras com seu estilo; \n = quebra forçada; \t = recuo de tabulação
+  // palavras com seu estilo, quebradas na largura disponível; \n = quebra forçada; \t = recuo de tabulação
+  function quebrar(par: ParagrafoPdf, largura: number) {
     const itens: (Palavra | "quebra")[] = [];
     for (const t of par.trechos) {
       const fonte = t.estilo.b && t.estilo.i ? fontes.bi : t.estilo.b ? fontes.b : t.estilo.i ? fontes.i : fontes.n;
@@ -132,19 +166,31 @@ export async function docxParaPdf(docx: Buffer, rodape: string): Promise<Buffer>
         }
       }
     }
-
-    // quebra em linhas
     const linhas: { palavras: Palavra[]; forcada: boolean }[] = [];
     let atual: Palavra[] = [];
     let larguraAtual = 0;
-    const limite = (primeira: boolean) => util - par.esq - (primeira ? par.primeira : 0);
+    const limite = (primeira: boolean) => largura - par.esq - (primeira ? par.primeira : 0);
     const fechar = (forcada: boolean) => {
       while (atual.length && atual[atual.length - 1].espaco) atual.pop();
       linhas.push({ palavras: atual, forcada });
       atual = [];
       larguraAtual = 0;
     };
-    for (const it of itens) {
+    const cabem = itens.flatMap((it) => {
+      const max = largura - par.esq - Math.max(par.primeira, 0);
+      if (it === "quebra" || it.largura <= max) return [it];
+      const pedacos: Palavra[] = [];
+      let atualTexto = "";
+      for (const c of it.texto) {
+        if (atualTexto && it.fonte.widthOfTextAtSize(atualTexto + c, it.tam) > max) {
+          pedacos.push({ ...it, texto: atualTexto, largura: it.fonte.widthOfTextAtSize(atualTexto, it.tam) });
+          atualTexto = "";
+        }
+        atualTexto += c;
+      }
+      return [...pedacos, { ...it, texto: atualTexto, largura: it.fonte.widthOfTextAtSize(atualTexto, it.tam) }];
+    });
+    for (const it of cabem) {
       if (it === "quebra") {
         fechar(true);
         continue;
@@ -155,31 +201,79 @@ export async function docxParaPdf(docx: Buffer, rodape: string): Promise<Buffer>
       larguraAtual += it.largura;
     }
     fechar(true);
-
-    y -= par.antes;
     const tamBase = Math.max(PADRAO_TAM, ...par.trechos.map((t) => t.estilo.tam).filter(Boolean)) || PADRAO_TAM;
-    linhas.forEach((ln, idx) => {
+    return linhas.map((ln) => {
       const tam = ln.palavras.length ? Math.max(...ln.palavras.map((p) => p.tam)) : tamBase;
-      const altura = tam * 1.15 * par.entrelinha;
-      if (y - altura < M * 0.9) {
-        pagina = pdf.addPage([LARG, ALT]);
-        y = ALT - TOPO;
+      return { ...ln, tam, altura: tam * 1.15 * par.entrelinha };
+    });
+  }
+
+  type Linhas = ReturnType<typeof quebrar>;
+  // desenha uma linha já quebrada com a base em "base", dentro da coluna que começa em "esquerda"
+  function escrever(par: ParagrafoPdf, linhas: Linhas, idx: number, esquerda: number, largura: number, base: number) {
+    const ln = linhas[idx];
+    const recuoPrimeira = idx === 0 ? par.primeira : 0;
+    const x0 = esquerda + par.esq + recuoPrimeira;
+    const disponivel = largura - par.esq - recuoPrimeira;
+    const largTexto = ln.palavras.reduce((s, p) => s + p.largura, 0);
+    const espacos = ln.palavras.filter((p) => p.espaco);
+    const justificar = par.alinhamento === "justify" && !ln.forcada && idx < linhas.length - 1 && espacos.length > 0;
+    const extra = justificar ? (disponivel - largTexto) / espacos.length : 0;
+    let x = par.alinhamento === "center" ? x0 + (disponivel - largTexto) / 2 : par.alinhamento === "right" ? x0 + disponivel - largTexto : x0;
+    for (const p of ln.palavras) {
+      if (!p.espaco) pagina.drawText(p.texto, { x, y: base + ln.tam * 0.22, size: p.tam, font: p.fonte, color: rgb(p.cor[0], p.cor[1], p.cor[2]) });
+      x += p.largura + (p.espaco && justificar ? extra : 0);
+    }
+  }
+
+  const novaPagina = () => {
+    pagina = pdf.addPage([LARG, ALT]);
+    y = ALT - TOPO;
+  };
+
+  for (const bloco of lerBlocos(docx)) {
+    if (bloco.tipo === "paragrafo") {
+      const { par } = bloco;
+      const linhas = quebrar(par, util);
+      y -= par.antes;
+      // linha de assinatura: ela e o nome de quem assina ficam na mesma página
+      if (/^\s*_{5,}/.test(par.trechos.map((x) => x.texto).join("")) && y - 110 < M * 0.9) novaPagina();
+      linhas.forEach((ln, idx) => {
+        if (y - ln.altura < M * 0.9) novaPagina();
+        y -= ln.altura;
+        if (par.fundo && ln.palavras.length) pagina.drawRectangle({ x: M, y, width: util, height: ln.altura + 1, color: rgb(...par.fundo) });
+        escrever(par, linhas, idx, M, util, y);
+      });
+      y -= par.depois;
+      continue;
+    }
+    // tabela: cada linha inteira na mesma página, células lado a lado com borda
+    for (const celulas of bloco.linhas) {
+      const total = celulas.reduce((s, c) => s + c.largura, 0) || util;
+      const escala = Math.min(1, util / total);
+      const prontas = celulas.map((c) => {
+        const largura = (c.largura || util / celulas.length) * escala;
+        const pars = c.paragrafos.map((par) => ({ par, linhas: quebrar(par, largura - 8) }));
+        const altura = pars.reduce((s, p) => s + p.linhas.reduce((a, l) => a + l.altura, 0), 0);
+        return { largura, fundo: c.fundo, pars, altura };
+      });
+      const altura = Math.max(...prontas.map((c) => c.altura)) + 6;
+      if (y - altura < M * 0.9) novaPagina();
+      let x = M + (util - prontas.reduce((s, c) => s + c.largura, 0)) / 2;
+      for (const c of prontas) {
+        pagina.drawRectangle({ x, y: y - altura, width: c.largura, height: altura, borderColor: rgb(0.6, 0.6, 0.65), borderWidth: 0.5, ...(c.fundo ? { color: rgb(...c.fundo) } : {}) });
+        let base = y - 3;
+        for (const p of c.pars) {
+          p.linhas.forEach((ln, idx) => {
+            base -= ln.altura;
+            escrever(p.par, p.linhas, idx, x + 4, c.largura - 8, base);
+          });
+        }
+        x += c.largura;
       }
       y -= altura;
-      const recuoPrimeira = idx === 0 ? par.primeira : 0;
-      const x0 = M + par.esq + recuoPrimeira;
-      const disponivel = util - par.esq - recuoPrimeira;
-      const largTexto = ln.palavras.reduce((s, p) => s + p.largura, 0);
-      const espacos = ln.palavras.filter((p) => p.espaco);
-      const justificar = par.alinhamento === "justify" && !ln.forcada && idx < linhas.length - 1 && espacos.length > 0;
-      const extra = justificar ? (disponivel - largTexto) / espacos.length : 0;
-      let x = par.alinhamento === "center" ? x0 + (disponivel - largTexto) / 2 : par.alinhamento === "right" ? x0 + disponivel - largTexto : x0;
-      for (const p of ln.palavras) {
-        if (!p.espaco) pagina.drawText(p.texto, { x, y: y + tam * 0.22, size: p.tam, font: p.fonte, color: rgb(p.cor[0], p.cor[1], p.cor[2]) });
-        x += p.largura + (p.espaco && justificar ? extra : 0);
-      }
-    });
-    y -= par.depois;
+    }
+    y -= 6;
   }
 
   const paginas = pdf.getPages();

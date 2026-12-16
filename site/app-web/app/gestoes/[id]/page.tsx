@@ -10,6 +10,10 @@ import { GestaoAtividades } from "@/components/gestao-atividades";
 import { GestaoAnuncioPendente } from "@/components/gestao-anuncio-pendente";
 import { anuncioPendente } from "@/lib/gestoes/anuncio";
 import { formatData } from "@/lib/format";
+import { GestaoDocumento } from "@/components/gestao-documento";
+import { carregarDocumentoGestao } from "@/lib/gestoes/documento";
+import { requireAdminSession } from "@/lib/auth";
+import { acessosDaSessao, nivelEmModulos } from "@/lib/acessos";
 import { CAMPOS_FICHA, ESCOLHAS_FICHA, GRUPOS_FICHA, fichaDoJson } from "@/lib/gestoes/ficha";
 import {
   atualizarGestaoAction,
@@ -25,6 +29,7 @@ import {
 } from "../actions";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 export default async function GestaoDetalhePage({
   params,
@@ -57,6 +62,9 @@ export default async function GestaoDetalhePage({
     }
   });
   if (!gestao) notFound();
+  const sessao = await requireAdminSession();
+  const documento = await carregarDocumentoGestao(gestao.id);
+  const podeEditarDocumento = nivelEmModulos(acessosDaSessao(sessao), ["atividades"]) === "editar";
 
   const [parceiros, ultimoDocumento, clientes] = await Promise.all([
     prisma.parceiros.findMany({
@@ -149,7 +157,7 @@ export default async function GestaoDetalhePage({
             Demais assinantes: {outrosProprietarios.map((c) => c.nome).join(", ")}
           </div>
         )}
-        {urlDocumento && ultimoDocumento && (
+        {urlDocumento && ultimoDocumento && !documento?.versoes.length && (
           <a
             href={urlDocumento}
             target="_blank"
@@ -160,6 +168,12 @@ export default async function GestaoDetalhePage({
           </a>
         )}
       </div>
+
+      {documento && (
+        <div className="mb-5">
+          <GestaoDocumento area="admin" gestaoId={gestao.id} dados={documento} podeEditar={podeEditarDocumento} />
+        </div>
+      )}
 
       {gestao.tipo === "captacao" && (
         <div className="bg-white border border-gray-200 rounded-xl p-4 mb-5">
@@ -216,8 +230,7 @@ export default async function GestaoDetalhePage({
             );
           })()}
           <p className="text-[11px] text-gray-400 mt-2">
-            Honorários combinados: {gestao.porc_honorario != null ? `${(Number(gestao.porc_honorario) * 100).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%` : "não informado"}. Para
-            gerar a ficha de novo, use Documentos &gt; Gerar documentos &gt; Ficha de captação.
+            Honorários combinados: {gestao.porc_honorario != null ? `${(Number(gestao.porc_honorario) * 100).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%` : "não informado"}.
           </p>
         </div>
       )}

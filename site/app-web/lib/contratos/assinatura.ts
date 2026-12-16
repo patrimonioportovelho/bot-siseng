@@ -5,6 +5,8 @@ import { verificarPin } from "@/lib/pin";
 import { baixarDocumentoGerado, criarUrlAssinadaDocumentoGerado, subirDocumentoGerado } from "@/lib/supabase-admin";
 import { novoEvento, sha256, type Ator } from "@/lib/contratos/cadeia";
 import { cadastroPendente } from "@/lib/contratos/servico";
+import { concluirAssinatura, diaDe } from "@/lib/gestoes/conclusao";
+import type { SignatarioGestao } from "@/lib/gestoes/assinatura-tipos";
 import { ErroClicksign, clicksign, clicksignConfigurado, enderecoDeArquivoConfiavel } from "@/lib/clicksign/api";
 import { cpfFormatado, problemasDoEnvio, telefoneClicksign, QUALIFICACOES, type Signatario, type SignatarioForm } from "@/lib/contratos/signatarios";
 
@@ -18,7 +20,7 @@ async function comPin(ator: Ator, pin: string): Promise<Resp> {
   return r.ok ? { ok: true } : { ok: false, erro: r.erro };
 }
 
-const atributosDoSignatario = (s: SignatarioForm) => {
+export const atributosDoSignatario = (s: SignatarioForm) => {
   const email = s.email.trim();
   const fone = telefoneClicksign(s.telefone);
   return {
@@ -47,7 +49,7 @@ export async function enviarParaAssinatura(ator: Ator, contratoId: string, lista
   if (c.status !== "definitivo") return { ok: false, erro: "Só o contrato definitivo pode ser enviado para assinatura." };
   let pendente: string[];
   try {
-    pendente = await cadastroPendente(c);
+    pendente = await cadastroPendente({ ...c, transacao_id: c.transacao_id! });
   } catch {
     return { ok: false, erro: "Não consegui conferir o cadastro agora, por isso nada foi enviado. Tente de novo." };
   }
@@ -61,7 +63,7 @@ export async function enviarParaAssinatura(ator: Ator, contratoId: string, lista
   const reserva = await prisma.contratos_cv.updateMany({ where: { id: c.id, status: "definitivo" }, data: { status: "em_assinatura", updated_at: new Date() } });
   if (reserva.count !== 1) return { ok: false, erro: "Este contrato já está sendo enviado." };
 
-  const t = await prisma.transacoes.findUnique({ where: { id: c.transacao_id }, select: { id_legado: true } });
+  const t = await prisma.transacoes.findUnique({ where: { id: c.transacao_id! }, select: { id_legado: true } });
   const identificador = t?.id_legado ?? c.transacao_id;
   let envelope: string | null = null;
   let registro: string | null = null;
@@ -128,7 +130,7 @@ export async function reenviarConvites(ator: Ator, contratoId: string, pin: stri
 }
 
 // Volta o contrato para "definitivo" (de onde dá para reabrir, corrigir e enviar de novo).
-async function registrarCancelamento(assinaturaId: string, contratoId: string, ator: Ator | null, motivo: string) {
+export async function registrarCancelamento(assinaturaId: string, contratoId: string, ator: Ator | null, motivo: string) {
   await prisma.$transaction(async (tx) => {
     const r = await tx.contratos_cv_assinaturas.updateMany({ where: { id: assinaturaId, status: "enviado" }, data: { status: "cancelado", aviso: motivo, finalizado_em: new Date(), updated_at: new Date() } });
     if (r.count !== 1) return;
@@ -160,7 +162,8 @@ export async function cancelarEnvio(ator: Ator, contratoId: string, motivo: stri
 // ---------------------------------------------------------------------------------------------------------
 type Marca = { id?: string; email?: string; assinou?: string; recusou?: string };
 
-const mesmaPessoa = (s: Signatario, m: Marca) => (!!m.id && s.signer_id === m.id) || (!!m.email && s.email.trim().toLowerCase() === m.email.trim().toLowerCase());
+// quem assina fora da Clicksign (só nos documentos de gestão) nunca é marcado por um aviso dela
+const mesmaPessoa = (s: SignatarioGestao, m: Marca) => !s.fora && ((!!m.id && s.signer_id === m.id) || (!!m.email && s.email.trim().toLowerCase() === m.email.trim().toLowerCase()));
 
 // Anota assinatura/recusa de cada pessoa. A linha é travada: dois avisos ao mesmo tempo não se sobrescrevem.
 async function anotar(assinaturaId: string, contratoId: string, marcas: Marca[]) {
@@ -222,6 +225,22 @@ async function finalizar(assinaturaId: string, contratoId: string, url: string, 
     await tx.$queryRaw`select id from contratos_cv_assinaturas where id = ${assinaturaId}::uuid for update`;
     const a = await tx.contratos_cv_assinaturas.findUnique({ where: { id: assinaturaId } });
     if (!a || a.status !== "enviado") return;
+    const dono = await tx.contratos_cv.findUnique({ where: { id: contratoId }, select: { gestao_id: true } });
+    if (dono?.gestao_id) {
+      // ficha / contrato de gestão: ainda pode faltar a baixa de quem assina por gov, certificado ou papel
+      const lista = a.signatarios as unknown as SignatarioGestao[];
+      for (const s of lista) if (!s.fora && !s.assinado_em) s.assinado_em = quando.toISOString();
+      const faltam = lista.filter((s) => !s.assinado_em).map((s) => s.nome);
+      await tx.contratos_cv_assinaturas.update({
+        where: { id: a.id },
+        data: { signatarios: lista as object[], pdf_assinado_caminho: caminho, pdf_assinado_sha256: hash, aviso: faltam.length ? `Falta dar baixa de: ${faltam.join(", ")}.` : null, updated_at: new Date(), ...(faltam.length ? {} : { status: "assinado", finalizado_em: quando }) }
+      });
+      if (!faltam.length) {
+        const data = lista.map((s) => diaDe(s.assinado_em!)).sort().pop()!;
+        await concluirAssinatura(tx, { contratoId, gestaoId: dono.gestao_id, data, obs: "Assinado pela Clicksign", ator: null, tipo: "assinado_clicksign", detalhe: { versao: a.versao_numero, pdf_sha256: hash } });
+      } else if (!a.pdf_assinado_caminho) await novoEvento(tx, contratoId, null, "clicksign_concluido", { faltam, pdf_sha256: hash });
+      return;
+    }
     const semConfirmacao = (a.signatarios as Signatario[]).filter((s) => !s.assinado_em).map((s) => s.nome);
     const data = hojePortoVelho(quando);
     await tx.contratos_cv_assinaturas.update({ where: { id: a.id }, data: { status: "assinado", finalizado_em: quando, pdf_assinado_caminho: caminho, pdf_assinado_sha256: hash, aviso: null, updated_at: new Date() } });

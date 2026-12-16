@@ -13,9 +13,11 @@ export type Linha = {
   modelo?: number | null;
 };
 
-const RE_CLAUSULA = /^(\s*CL[ÁA]USULA\s+)(\d{1,3})(\s*[ªº]?)/i;
-// "5.1.", "9.4 ", "5.2.1)" no começo do parágrafo (valores como "12.500,00" não entram)
-const RE_ITEM = /^(\s*)(\d{1,3}(?:\.\d{1,3}){1,2})(?=[.)]?(?:\s|$)|\s*[–—-]\s)/;
+// "CLÁUSULA 5ª" ou "Cláusula 5.", também quando vem depois de um título em maiúsculas ("REMUNERAÇÃO: Cláusula 4.").
+// "Cláusula 1.1" não é cláusula: é item (modelo do contrato de gestão).
+const RE_CLAUSULA = /^(\s*(?:[A-ZÀ-Ý ]{4,80}:\s*)?[Cc][Ll][ÁáAa][Uu][Ss][Uu][Ll][Aa]\s+)(\d{1,3})(?!\d|\.\d)(\s*[ªº]?)/;
+// "5.1.", "9.4 ", "5.2.1)" ou "Cláusula 1.2." no começo do parágrafo (valores como "12.500,00" não entram)
+const RE_ITEM = /^(\s*(?:[Cc][Ll][ÁáAa][Uu][Ss][Uu][Ll][Aa]\s+)?)(\d{1,3}(?:\.\d{1,3}){1,2})(?=[.)]?(?:\s|$)|\s*[–—-]\s)/;
 // onde as cláusulas acabam: data do contrato, linha de assinatura ou testemunhas
 const RE_FECHO = [/^\s*_{5,}/, /^\s*Testemunhas\b/i, /^[^,]{2,60}\/[A-Z]{2},\s*(\d|_)/, /^\s*(E,?\s+)?por\s+estarem\b/i, /^[^,]{2,60}\/\s*Rond[ôo]nia\s*[-–]/i];
 
@@ -111,7 +113,8 @@ export function renumerar(linhas: Linha[]): Renumeracao {
 
   let referencias = 0;
   const comRefs = novas.map((l) => {
-    const cab = l.texto.match(RE_CLAUSULA)?.[0] ?? "";
+    // o número da própria linha ("Cláusula 2.1.") não é menção a outra cláusula
+    const cab = l.texto.match(RE_CLAUSULA)?.[0] ?? l.texto.match(RE_ITEM)?.[0] ?? "";
     const resto = l.texto.slice(cab.length);
     const trocado = resto
       .replace(/(cl[áa]usulas?\s+)(\d{1,3})(?![\d.])/gi, (m, a: string, n: string) => {
@@ -120,7 +123,7 @@ export function renumerar(linhas: Linha[]): Renumeracao {
         referencias++;
         return `${a}${para}`;
       })
-      .replace(/(\b(?:sub)?ite(?:m|ns)\s+)(\d{1,3}(?:\.\d{1,3}){1,2})/gi, (m, a: string, n: string) => {
+      .replace(/(\b(?:(?:sub)?ite(?:m|ns)|cl[áa]usulas?)\s+)(\d{1,3}(?:\.\d{1,3}){1,2})/gi, (m, a: string, n: string) => {
         const para = mapaItem.get(n);
         if (!para) return m;
         referencias++;

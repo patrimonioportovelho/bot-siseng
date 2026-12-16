@@ -99,6 +99,14 @@ export const clicksign = {
   async cancelarDocumento(envelope: string, documento: string) {
     await chamar("cancelar", "PATCH", `/envelopes/${envelope}/documents/${documento}`, { data: { id: documento, type: "documents", attributes: { status: "canceled" } } });
   },
+  // só funciona enquanto a pessoa não assinou
+  async excluirSignatario(envelope: string, signatario: string) {
+    await chamar("retirar signatário", "DELETE", `/envelopes/${envelope}/signers/${signatario}`);
+  },
+  // encerra o documento com as assinaturas já colhidas
+  async finalizarDocumento(envelope: string, documento: string) {
+    await chamar("finalizar", "PATCH", `/envelopes/${envelope}/documents/${documento}`, { data: { id: documento, type: "documents", attributes: { status: "closed" } } });
+  },
   async apagarRascunho(envelope: string) {
     await chamar("apagar rascunho", "DELETE", `/envelopes/${envelope}`);
   }

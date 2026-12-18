@@ -29,6 +29,7 @@ import { COLUNAS_KANBAN as COLUNAS_MARKETING, labelColuna as labelColunaMarketin
 import { STATUS_PRODUCAO, statusDaProducao } from "@/lib/marketing/producao";
 import { getAdminSession } from "@/lib/auth";
 import { vendasComDistratoPendente } from "@/lib/transacoes/distrato";
+import { buscarRecebimentosDeHonorario, somarVgc } from "@/lib/financeiro/vgc";
 import { ultimoResetSessaoMs } from "@/lib/session";
 import {
   lojasSelecionadas,
@@ -64,6 +65,9 @@ export default async function DashboardPage({
   // cadastros não têm loja nem transação vinculada — confirmado com o
   // usuário que o corretor costuma atuar numa loja só.
   const lojasFiltro = await lojasSelecionadas();
+
+  // VGC: honorário que o Financeiro já marcou como pago no período (pela data do pagamento).
+  const vgc = somarVgc(await buscarRecebimentosDeHonorario(inicio, fimExclusivo, { lojas: lojasFiltro }));
 
   // Pedidos de distrato dos corretores aguardando decisão (respeitando o filtro de loja).
   const idsComDistrato = [...(await vendasComDistratoPendente())];
@@ -549,18 +553,14 @@ export default async function DashboardPage({
     });
   }
 
-  // VGH (Valor Geral de Honorários): soma de valor_transacao x porc_honorario
-  // de TODA transação assinada no período (Compra e Venda + Locação, é o que
-  // o usuário pediu). "Bruto" é o honorário cheio; "Líquido" desconta a
-  // parte que fica com o parceiro externo quando há parceria — mesma conta
-  // usada em Financeiro/Comissionamento pra saber o que de fato fica com a
-  // imobiliária.
+  // Honorário GERADO nas assinaturas do período: soma de valor_transacao x porc_honorario de toda transação assinada (Compra e Venda
+  // + Locação). É só a referência do que foi fechado; o VGC (acima) é o que de fato entrou, pelo Financeiro. "Bruto" é o honorário
+  // cheio; "Líquido" desconta a parte que fica com o parceiro externo quando há parceria.
   // VGV (vendas) e VGL (locação): valor_transacao e quantidade, por tipo.
   // Distratos: transações cujo status atual é Distrato/Locação cancelada,
   // agrupadas pela mesma Data de assinatura (não existe um campo de "data de
   // encerramento" preenchido no sistema hoje).
   let honorarioBruto = 0;
-  let honorarioLiquido = 0;
   let vendasValor = 0;
   let vendasQtd = 0;
   let locacaoValor = 0;
@@ -601,7 +601,6 @@ export default async function DashboardPage({
   for (const t of transacoesPeriodo) {
     const honorario = Number(t.valor_transacao) * Number(t.porc_honorario ?? 0);
     honorarioBruto += honorario;
-    honorarioLiquido += t.tem_parceria ? honorario * (1 - Number(t.porc_parceria ?? 0)) : honorario;
 
     const linha = linhaDoMes(t.data_assinatura);
 
@@ -1212,16 +1211,18 @@ export default async function DashboardPage({
           <div className="text-[11px] text-gray-400">{novosImoveisPeriodo} imóvel(is) captado(s) no período</div>
         </div>
         <p className="text-[11px] text-gray-400 mb-3">
-          Valores somados pela Data de assinatura, dentro do período selecionado acima.
+          VGV, VGL e VGA somados pela Data de assinatura; o VGC pela data em que o Financeiro deu o honorário como pago — sempre dentro do período
+          selecionado acima.
         </p>
 
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-2">
           <div className="bg-gray-50 border border-gray-100 rounded-xl p-3">
-            <div className="text-xs text-gray-500">VGH — Honorários (bruto)</div>
-            <div className="text-lg font-bold mt-1 text-accent">{formatMoeda(honorarioBruto)}</div>
-            <div className="text-[11px] text-gray-400">Líquido: {formatMoeda(honorarioLiquido)}</div>
-            <div className="text-[11px] text-gray-400">
-              {vendasQtd + locacaoQtd} transação(ões) com honorário
+            <div className="text-xs text-gray-500">VGC — Comissão recebida (bruto)</div>
+            <div className="text-lg font-bold mt-1 text-accent">{formatMoeda(vgc.bruto)}</div>
+            <div className="text-[11px] text-gray-400">Líquido: {formatMoeda(vgc.liquido)}</div>
+            <div className="text-[11px] text-gray-400">{vgc.quantidade} recebimento(s) pago(s) no período</div>
+            <div className="text-[11px] text-gray-400" title="Honorário das vendas e locações assinadas no período, recebido ou não">
+              Gerado nas assinaturas: {formatMoeda(honorarioBruto)}
             </div>
           </div>
           <div className="bg-gray-50 border border-gray-100 rounded-xl p-3">

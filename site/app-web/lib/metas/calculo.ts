@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { diasParaVencimento, formatMoeda } from "@/lib/format";
 import { tipoMetaOpcao } from "./opcoes";
+import { buscarRecebimentosDeHonorario, somarVgc } from "@/lib/financeiro/vgc";
 
 // Tipos de meta que se apoiam num modelo com loja_id — o filtro de Loja
 // (quando a meta tiver uma escolhida) só se aplica a esses. imoveis e
@@ -179,51 +180,15 @@ export async function calcularAlcancado(meta: MetaParaCalculo): Promise<number> 
       return comoProprietario + comoContraparte;
     }
 
-    // VGH (Valor Geral de Honorários) — mesma conta em cascata de
-    // lib/financeiro/previsao-comissao.ts (honorarioTotal = valor_transacao ×
-    // porc_honorario, descontada a parceria externa quando houver), só que
-    // aqui é sobre o honorário JÁ GERADO (transação assinada no período), não
-    // uma previsão de recebimento futuro — por isso não filtra por condição
-    // de pagamento nem por status_honorario. Meta Geral soma o honorário
-    // inteiro de cada transação; meta de corretor específico soma só a
-    // fração dele, somando os dois lados quando ele participou dos dois
-    // (mesmo raciocínio de quantidade_transacoes acima). Não dá pra fazer
-    // isso com um _sum do Prisma porque é produto de duas colunas — por isso
-    // busca as linhas e soma em JS.
+    // VGC (Valor Geral de Comissão, chave "vgh" mantida para as metas já criadas): só o honorário que o Financeiro marcou como
+    // PAGO, pela data do pagamento dentro do período (lib/financeiro/vgc.ts). Contrato assinado e ainda não recebido não entra,
+    // e a venda distratada entra se o honorário foi recebido. Meta Geral soma o honorário recebido sem a parte do parceiro externo;
+    // meta de corretor soma só a fração dele em cada transação (os dois lados, se participou dos dois).
     case "vgh": {
-      const filtroBase = {
-        tipo: { in: TIPOS_TRANSACAO_CONTRATO },
-        excluido: false,
-        data_assinatura: rangeData(meta.periodo_inicio, meta.periodo_fim),
-        ...lojaFiltro
-      };
-      const linhas = await prisma.transacoes.findMany({
-        where: { ...filtroBase, ...corretorTransacao },
-        select: {
-          valor_transacao: true,
-          porc_honorario: true,
-          tem_parceria: true,
-          porc_parceria: true,
-          porc_corretor_proprietario: true,
-          porc_corretor_contraparte: true,
-          corretor_proprietario_id: true,
-          corretor_contraparte_id: true
-        }
-      });
-      let total = 0;
-      for (const t of linhas) {
-        const honorarioTotal = Number(t.valor_transacao) * Number(t.porc_honorario);
-        const valorParceria = t.tem_parceria ? honorarioTotal * Number(t.porc_parceria) : 0;
-        const restante = honorarioTotal - valorParceria;
-        if (!meta.parceiro_id) {
-          total += restante;
-          continue;
-        }
-        const fracaoProprietario = t.corretor_proprietario_id === meta.parceiro_id ? Number(t.porc_corretor_proprietario) : 0;
-        const fracaoContraparte = t.corretor_contraparte_id === meta.parceiro_id ? Number(t.porc_corretor_contraparte) : 0;
-        total += restante * (fracaoProprietario + fracaoContraparte);
-      }
-      return Math.round(total * 100) / 100;
+      const fimExclusivo = new Date(meta.periodo_fim);
+      fimExclusivo.setUTCDate(fimExclusivo.getUTCDate() + 1);
+      const linhas = await buscarRecebimentosDeHonorario(meta.periodo_inicio, fimExclusivo, { lojaId: meta.loja_id, parceiroId: meta.parceiro_id });
+      return somarVgc(linhas, meta.parceiro_id).liquido;
     }
 
     default:

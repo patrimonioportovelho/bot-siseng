@@ -8,6 +8,7 @@ import type { TipoDocumento } from "./campos";
 import { valorPorExtenso, dataPorExtenso, dataPorExtensoComZero, formatarCpf } from "./extenso";
 import { formatTelefone, formatInscricao, formatCnpj, hojeComoDataCalendario, somarMeses, valorEditavelParaDecimal } from "@/lib/format";
 import { ESTADOS_CIVIS_PEDE_UNIAO_ESTAVEL } from "@/lib/clientes/opcoes";
+import { UF_PARA_ESTADO } from "@/lib/enderecos";
 import { CAMPOS_FICHA, ESCOLHAS_FICHA, GRUPOS_FICHA, fichaDoJson, marcarOpcoes } from "@/lib/gestoes/ficha";
 
 // Nome do arquivo .docx (com o timbrado já formatado) que corresponde a cada
@@ -1403,6 +1404,42 @@ export async function preencherGestaoDoc(tipoDocumento: TipoDocGestao, dados: Re
 
 // Contrato de associação do corretor e do corretor estagiário também passam pelo fluxo controlado.
 export type TipoDocAssociacao = "contrato_associacao_corretor" | "contrato_associacao_corretor_estagiario";
+// Distrato do contrato de associação do corretor: o texto leva os dados do cadastro e os do contrato original.
+export type ParametrosDistrato = {
+  dataSaida: string; // AAAA-MM-DD
+  contratoData: string; // AAAA-MM-DD, quando o contrato original foi assinado
+  contratoClicksign: string; // número do documento na Clicksign (opcional)
+  origem: "sistema" | "informado"; // o contrato original estava no sistema ou foi confirmado pelo administrativo
+  confirmadoPor?: string;
+};
+const ARQUIVO_DISTRATO = "distrato_associacao_corretor.docx";
+export async function montarDadosDistratoAssociacao(parceiroId: string, params: ParametrosDistrato): Promise<Record<string, unknown>> {
+  const base = await montarDadosContratoCorretor(parceiroId);
+  const p = await prisma.parceiros.findUnique({ where: { id: parceiroId }, include: { lojas: true } });
+  const estado = p?.lojas?.estado ?? "";
+  const uf = Object.entries(UF_PARA_ESTADO).find(([, nome]) => nome.toLowerCase() === estado.toLowerCase())?.[0] ?? estado;
+  const dia = (iso: string) => dataPorExtensoComZero(new Date(`${iso}T00:00:00Z`));
+  return {
+    Parceiro: base.Parceiro,
+    EstadoCivil: base.EstadoCivil,
+    CPF: base.CPF,
+    Creci: base.Creci,
+    Endereco: base.Endereco,
+    Cidade: base.Cidade,
+    Estado: base.Estado,
+    UF: uf,
+    ContratoData: dia(params.contratoData),
+    ContratoClicksign: params.contratoClicksign.trim() ? ` (documento Clicksign nº ${params.contratoClicksign.trim()})` : "",
+    DataSaida: dia(params.dataSaida),
+    DataDocumento: dataPorExtensoComZero(hojeComoDataCalendario()),
+    // guardado junto da versão: de onde vieram o contrato original e a data de saída (não entra no texto)
+    Params: params
+  };
+}
+export async function preencherDistratoAssociacao(dados: Record<string, unknown>): Promise<Buffer> {
+  return preencherTemplate(ARQUIVO_DISTRATO, dados);
+}
+
 export async function montarDadosAssociacaoDoc(tipoDocumento: TipoDocAssociacao, parceiroId: string): Promise<Record<string, unknown>> {
   return montarDadosDoMerge(tipoDocumento, parceiroId);
 }

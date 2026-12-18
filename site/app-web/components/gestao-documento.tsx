@@ -121,7 +121,8 @@ export function GestaoDocumento({ area, gestaoId, dados, podeEditar, abrirEditor
   const { status } = dados;
   const atual = dados.versoes[0];
   const assinatura = dados.assinatura;
-  const associacao = dados.modo === "associacao";
+  const distrato = dados.modo === "distrato";
+  const associacao = dados.modo === "associacao" || distrato;
   const ficha = dados.modelo === "ficha_captacao";
   const emEdicao = status === "em_edicao";
 
@@ -398,7 +399,7 @@ export function GestaoDocumento({ area, gestaoId, dados, podeEditar, abrirEditor
         <Envio
           lista={envio}
           mudar={setEnvio}
-          modo={associacao ? "associacao" : ficha ? "ficha" : "gestao"}
+          modo={distrato ? "distrato" : associacao ? "associacao" : ficha ? "ficha" : "gestao"}
           representantes={dados.representantes ?? []}
           teste={dados.clicksign.teste}
           configurado={dados.clicksign.configurado}
@@ -416,6 +417,7 @@ export function GestaoDocumento({ area, gestaoId, dados, podeEditar, abrirEditor
         <ModalBaixa
           A={A}
           associacao={associacao}
+          distrato={distrato}
           alvo={baixa}
           fechar={() => setBaixa(null)}
           concluir={async (b) => {
@@ -483,7 +485,7 @@ function Envio({
 }: {
   lista: SignatarioGestaoForm[];
   mudar: (l: SignatarioGestaoForm[]) => void;
-  modo: "ficha" | "gestao" | "associacao";
+  modo: "ficha" | "gestao" | "associacao" | "distrato";
   representantes: SignatarioGestaoForm[];
   teste: boolean;
   configurado: boolean;
@@ -501,7 +503,7 @@ function Envio({
         <div className="px-5 py-3 border-b border-gray-200">
           <h4 className="text-base font-bold text-gray-900">Enviar para assinatura</h4>
           <p className="text-[11px] text-gray-500">
-            {modo === "ficha" ? "Na ficha de captação assinam só os proprietários." : modo === "associacao" ? "No contrato de associação assinam o corretor e a JV, e o texto prevê duas testemunhas." : "No contrato de gestão a JV sempre assina como contratada."} Confira os dados: o convite sai direto para cada pessoa.
+            {modo === "ficha" ? "Na ficha de captação assinam só os proprietários." : modo === "distrato" ? "No distrato assinam o corretor e a JV. Quando todos assinarem, o cadastro do corretor passa para Inativo." : modo === "associacao" ? "No contrato de associação assinam o corretor e a JV, e o texto prevê duas testemunhas." : "No contrato de gestão a JV sempre assina como contratada."} Confira os dados: o convite sai direto para cada pessoa.
             {teste && " (Ambiente de testes da Clicksign.)"}
           </p>
         </div>
@@ -557,12 +559,12 @@ function Envio({
             </div>
           ))}
           <div className="flex gap-2 flex-wrap">
-            {modo !== "associacao" && (
+            {modo !== "associacao" && modo !== "distrato" && (
               <button type="button" className={BTN_NEUTRO} onClick={() => incluir(ficha ? "Proprietário(a)" : "Contratante", "sign")}>
                 + {ficha ? "Proprietário" : "Contratante"}
               </button>
             )}
-            {!ficha && (
+            {!ficha && modo !== "distrato" && (
               <button type="button" className={BTN_NEUTRO} onClick={() => incluir("Testemunha", "witness")}>
                 + Testemunha
               </button>
@@ -586,7 +588,7 @@ function Envio({
   );
 }
 
-function ModalBaixa({ A, associacao, alvo, fechar, concluir }: { A: AcoesDocumento; associacao: boolean; alvo: BaixaAberta; fechar: () => void; concluir: (b: Baixa) => Promise<Resposta> }) {
+function ModalBaixa({ A, associacao, distrato, alvo, fechar, concluir }: { A: AcoesDocumento; associacao: boolean; distrato: boolean; alvo: BaixaAberta; fechar: () => void; concluir: (b: Baixa) => Promise<Resposta> }) {
   const [como, setComo] = useState<FormaFora>("gov");
   const [data, setData] = useState("");
   const [arquivo, setArquivo] = useState<File | null>(null);
@@ -617,7 +619,9 @@ function ModalBaixa({ A, associacao, alvo, fechar, concluir }: { A: AcoesDocumen
         <h4 className="text-base font-bold text-gray-900">{alvo.indice === null ? "Já foi assinado" : `${alvo.nome} assinou fora`}</h4>
         <p className="text-xs text-gray-600">
           {alvo.indice === null
-            ? associacao
+            ? distrato
+              ? "Use quando todos já assinaram sem a Clicksign. O distrato fica registrado como assinado e o cadastro do corretor passa para Inativo."
+              : associacao
               ? "Use quando todos já assinaram sem a Clicksign. O contrato fica registrado como assinado na data informada."
               : "Use quando todos já assinaram sem a Clicksign. O prazo passa a contar da data informada e o card vai para Gestão Ativa do Imóvel."
             : "A pessoa sai do envio da Clicksign (se ainda não assinou) e fica registrada como assinada pela forma informada."}

@@ -163,7 +163,7 @@ export async function linkDoCliente(ator: Ator, gestaoId: string): Promise<Resp<
 
 export type GestaoDocTela = {
   // "associacao" = contrato de associação do corretor (documento do parceiro, sem prazo nem agenda)
-  modo?: "associacao";
+  modo?: "associacao" | "distrato";
   titulo: string;
   modelo: string;
   clicksign: { configurado: boolean; teste: boolean };
@@ -179,6 +179,8 @@ export type GestaoDocTela = {
   trechos: string[];
   assinatura: { status: string; temEnvelope: boolean; aviso: string | null; temArquivo: boolean; signatarios: SignatarioGestao[] } | null;
   sugeridos: SignatarioGestaoForm[];
+  // só no distrato de associação: o contrato original e o que foi informado na última versão
+  distrato?: { original: { data: string; clicksign: string | null } | null; params: { dataSaida: string; contratoData: string; contratoClicksign: string; origem: "sistema" | "informado" } | null; faltas: string[] };
   // quem pode ser escolhido para assinar pela JV (só nos documentos em que a JV assina)
   representantes?: SignatarioGestaoForm[];
   eventos: { seq: number; tipo: string; quem: string | null; ts: string; detalhe: Record<string, unknown> }[];

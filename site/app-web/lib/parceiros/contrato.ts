@@ -1,7 +1,7 @@
 // Contrato de associação do corretor e do corretor estagiário com o mesmo controle dos contratos (versões, histórico
 // encadeado, editor de texto) e assinatura pela Clicksign. O documento pertence ao parceiro; só o administrativo mexe.
 import { prisma } from "@/lib/prisma";
-import { montarDadosAssociacaoDoc, preencherAssociacaoDoc, type TipoDocAssociacao } from "@/lib/documentos/gerar";
+import { montarDadosAssociacaoDoc, montarDadosDistratoAssociacao, preencherAssociacaoDoc, preencherDistratoAssociacao, type ParametrosDistrato, type TipoDocAssociacao } from "@/lib/documentos/gerar";
 import { baixarDocumentoGerado, criarUrlAssinadaDocumentoGerado } from "@/lib/supabase-admin";
 import { jsonCanonico, novoEvento, sha256, type Ator } from "@/lib/contratos/cadeia";
 import { aplicarEdicao, paragrafosEditaveis, type ItemEditado } from "@/lib/contratos/docx";
@@ -22,6 +22,11 @@ export const DOC_DO_PARCEIRO = {
 export type FuncaoComContrato = keyof typeof DOC_DO_PARCEIRO;
 export const funcaoTemContrato = (funcao: string): funcao is FuncaoComContrato => funcao in DOC_DO_PARCEIRO;
 
+// "associacao" = o contrato de associação; "distrato" = o distrato dele (só Corretor). Os dois são documentos do parceiro.
+export type Qual = "associacao" | "distrato";
+export const MODELO_DISTRATO = "distrato_associacao_corretor";
+export const TITULO_DISTRATO = "Distrato do contrato de associação do corretor";
+
 const texto = (v: unknown): string[] => (Array.isArray(v) ? v.map((x) => String(x ?? "")) : []);
 
 export async function parceiroBasico(parceiroId: string) {
@@ -29,7 +34,8 @@ export async function parceiroBasico(parceiroId: string) {
 }
 
 // o contrato "ativo" do parceiro é o do modelo da função atual
-export async function documentoDoParceiro(parceiroId: string) {
+export async function documentoDoParceiro(parceiroId: string, qual: Qual = "associacao") {
+  if (qual === "distrato") return prisma.contratos_cv.findUnique({ where: { parceiro_id_modelo: { parceiro_id: parceiroId, modelo: MODELO_DISTRATO } } });
   const p = await parceiroBasico(parceiroId);
   if (!p || !funcaoTemContrato(p.funcao)) return null;
   return prisma.contratos_cv.findUnique({ where: { parceiro_id_modelo: { parceiro_id: parceiroId, modelo: DOC_DO_PARCEIRO[p.funcao].modelo } } });
@@ -57,12 +63,13 @@ export async function faltasDoCadastro(parceiroId: string): Promise<string[]> {
 }
 
 // o registro de controle, criado na primeira vez
-export async function abrirDocumento(ator: Ator, parceiroId: string) {
-  const atual = await documentoDoParceiro(parceiroId);
+export async function abrirDocumento(ator: Ator, parceiroId: string, qual: Qual = "associacao") {
+  const atual = await documentoDoParceiro(parceiroId, qual);
   if (atual) return atual;
   const p = await parceiroBasico(parceiroId);
   if (!p || !funcaoTemContrato(p.funcao)) return null;
-  const d = DOC_DO_PARCEIRO[p.funcao];
+  if (qual === "distrato" && p.funcao !== "Corretor") return null;
+  const d = qual === "distrato" ? { modelo: MODELO_DISTRATO, titulo: TITULO_DISTRATO } : DOC_DO_PARCEIRO[p.funcao];
   return prisma.$transaction(async (tx) => {
     const novo = await tx.contratos_cv.create({ data: { parceiro_id: parceiroId, modelo: d.modelo, aberto_por: ator.parceiroId } });
     await novoEvento(tx, novo.id, ator, "aberto", { documento: d.titulo });
@@ -77,27 +84,85 @@ async function publicarDoParceiro(
 ) {
   const parc = await parceiroBasico(c.parceiro_id!);
   if (!parc) return { ok: false as const, erro: "Parceiro não encontrado." };
-  return publicar(ator, { ...p, contrato: { ...c, transacao_id: null }, parceiro: { id: parc.nome, rotulo: "Contrato de associação", tipoDocumento: c.modelo } });
+  return publicar(ator, { ...p, contrato: { ...c, transacao_id: null }, parceiro: { id: parc.nome, rotulo: c.modelo === MODELO_DISTRATO ? "Distrato de associação" : "Contrato de associação", tipoDocumento: c.modelo } });
 }
 
-export async function gerarDoCadastro(ator: Ator, parceiroId: string): Promise<Resp<{ numero: number }>> {
-  const c = await abrirDocumento(ator, parceiroId);
-  if (!c) return { ok: false, erro: "Este cadastro não usa contrato de associação (só Corretor e Corretor Estagiário)." };
+// O que o distrato precisa para sair: o contrato original (no sistema, ou confirmado pelo administrativo) e a data de saída.
+export type EntradaDistrato = { dataSaida: string; contratoData: string; contratoClicksign: string; confirmado: boolean };
+const ISO = /^\d{4}-\d{2}-\d{2}$/;
+const dataValida = (v: string) => ISO.test(v) && !Number.isNaN(new Date(`${v}T00:00:00Z`).getTime());
+
+// o contrato de associação assinado que já está no sistema (data da assinatura e número na Clicksign, se foi por lá)
+export async function contratoOriginalNoSistema(parceiroId: string): Promise<{ data: string; clicksign: string | null } | null> {
+  const c = await prisma.contratos_cv.findFirst({ where: { parceiro_id: parceiroId, modelo: "contrato_associacao_corretor", status: "assinado" }, select: { id: true, assinado_em: true } });
+  if (!c?.assinado_em) return null;
+  const a = await prisma.contratos_cv_assinaturas.findFirst({ where: { contrato_id: c.id, status: "assinado" }, orderBy: { criado_em: "desc" }, select: { envelope_id: true } });
+  return { data: c.assinado_em.toISOString().slice(0, 10), clicksign: a?.envelope_id ?? null };
+}
+
+async function faltasDoDistrato(parceiroId: string): Promise<string[]> {
+  const p = await prisma.parceiros.findUnique({ where: { id: parceiroId }, include: { lojas: { select: { cidade: true, estado: true } } } });
+  if (!p) return ["parceiro não encontrado"];
+  const f: string[] = [];
+  if (!p.cpf) f.push("CPF");
+  if (!p.estado_civil) f.push("estado civil");
+  if (!p.endereco) f.push("endereço");
+  if (!p.creci) f.push("CRECI");
+  if (!p.lojas?.cidade || !p.lojas?.estado) f.push("cidade e estado da loja");
+  return f;
+}
+
+async function validarDistrato(ator: Ator, parceiroId: string, e: EntradaDistrato | undefined): Promise<Resp<{ params: ParametrosDistrato }>> {
+  const p = await parceiroBasico(parceiroId);
+  if (!p || p.funcao !== "Corretor") return { ok: false, erro: "O distrato de associação está disponível só para Corretor." };
+  if (!e || !dataValida(e.dataSaida)) return { ok: false, erro: "Informe a data de saída do corretor." };
+  const faltas = await faltasDoDistrato(parceiroId);
+  if (faltas.length) return { ok: false, erro: `Complete o cadastro antes de gerar o distrato. Falta: ${faltas.join(", ")}.` };
+  const original = await contratoOriginalNoSistema(parceiroId);
+  let params: ParametrosDistrato;
+  if (original) {
+    params = { dataSaida: e.dataSaida, contratoData: original.data, contratoClicksign: e.contratoClicksign.trim() || original.clicksign || "", origem: "sistema" };
+  } else {
+    if (!e.confirmado) return { ok: false, erro: "Só dá para fazer o distrato de quem já tinha contrato de associação. Confirme que o contrato existe e informe quando foi assinado." };
+    if (!dataValida(e.contratoData)) return { ok: false, erro: "Informe a data em que o contrato de associação foi assinado." };
+    params = { dataSaida: e.dataSaida, contratoData: e.contratoData, contratoClicksign: e.contratoClicksign.trim(), origem: "informado", confirmadoPor: ator.nome };
+  }
+  if (params.contratoData > params.dataSaida) return { ok: false, erro: "A data de saída não pode ser anterior à assinatura do contrato de associação." };
+  return { ok: true, params };
+}
+
+export async function gerarDoCadastro(ator: Ator, parceiroId: string, qual: Qual = "associacao", entrada?: EntradaDistrato): Promise<Resp<{ numero: number }>> {
+  // o distrato só nasce depois de confirmado que havia contrato: nada é aberto (nem registrado) antes disso
+  let params: ParametrosDistrato | undefined;
+  if (qual === "distrato") {
+    const v = await validarDistrato(ator, parceiroId, entrada);
+    if (!v.ok) return v;
+    params = v.params;
+  }
+  const c = await abrirDocumento(ator, parceiroId, qual);
+  if (!c) return { ok: false, erro: qual === "distrato" ? "O distrato de associação está disponível só para Corretor." : "Este cadastro não usa contrato de associação (só Corretor e Corretor Estagiário)." };
   if (c.status !== "em_edicao") return { ok: false, erro: "O documento não está em edição." };
-  const faltas = await faltasDoCadastro(parceiroId);
-  if (faltas.length) return { ok: false, erro: `Complete o cadastro antes de gerar o contrato. Falta: ${faltas.join(", ")}.` };
-  const tipo = c.modelo as TipoDocAssociacao;
   let dados: Record<string, unknown>;
   let base: Buffer;
+  let origem: Record<string, unknown> = {};
   try {
-    dados = await montarDadosAssociacaoDoc(tipo, parceiroId);
-    base = await preencherAssociacaoDoc(tipo, dados);
+    if (params) {
+      origem = { contrato_original: params.origem, contrato_data: params.contratoData, data_saida: params.dataSaida, ...(params.confirmadoPor ? { confirmado_por: params.confirmadoPor } : {}) };
+      dados = await montarDadosDistratoAssociacao(parceiroId, params);
+      base = await preencherDistratoAssociacao(dados);
+    } else {
+      const faltas = await faltasDoCadastro(parceiroId);
+      if (faltas.length) return { ok: false, erro: `Complete o cadastro antes de gerar o contrato. Falta: ${faltas.join(", ")}.` };
+      const tipo = c.modelo as TipoDocAssociacao;
+      dados = await montarDadosAssociacaoDoc(tipo, parceiroId);
+      base = await preencherAssociacaoDoc(tipo, dados);
+    }
   } catch (e) {
     return { ok: false, erro: e instanceof Error ? e.message : "Não consegui montar o documento." };
   }
   const anterior = await ultimaVersao(c.id);
-  if (anterior && jsonCanonico(anterior.dados) === jsonCanonico(dados)) return { ok: false, erro: "O cadastro não mudou desde a última versão. Para ajustar o texto, use “Editar texto”." };
-  return publicarDoParceiro(ator, c, { tipo: "minuta", origem: "cadastro", docxBase: base, dados, hashDados: sha256(jsonCanonico(dados)), evento: { origem: "cadastro", ...(anterior ? { descartou_edicoes: anterior.origem === "edicao" } : {}) } });
+  if (anterior && jsonCanonico(anterior.dados) === jsonCanonico(dados)) return { ok: false, erro: qual === "distrato" ? "Nada mudou desde a última versão. Para ajustar o texto, use “Editar texto”." : "O cadastro não mudou desde a última versão. Para ajustar o texto, use “Editar texto”." };
+  return publicarDoParceiro(ator, c, { tipo: "minuta", origem: "cadastro", docxBase: base, dados, hashDados: sha256(jsonCanonico(dados)), evento: { origem: "cadastro", ...origem, ...(anterior ? { descartou_edicoes: anterior.origem === "edicao" } : {}) } });
 }
 
 async function textoPadrao(contratoId: string): Promise<string[] | null> {
@@ -105,8 +170,8 @@ async function textoPadrao(contratoId: string): Promise<string[] | null> {
   return v ? texto(v.texto) : null;
 }
 
-export async function salvarEdicao(ator: Ator, parceiroId: string, baseNumero: number, itens: ItemEditado[]): Promise<Resp<{ numero: number }>> {
-  const c = await documentoDoParceiro(parceiroId);
+export async function salvarEdicao(ator: Ator, parceiroId: string, baseNumero: number, itens: ItemEditado[], qual: Qual = "associacao"): Promise<Resp<{ numero: number }>> {
+  const c = await documentoDoParceiro(parceiroId, qual);
   if (!c) return { ok: false, erro: "Documento não encontrado." };
   if (c.status !== "em_edicao") return { ok: false, erro: "O documento não está em edição. Reabra para editar." };
   if (c.versao_atual !== baseNumero) return { ok: false, erro: "Uma versão nova foi salva enquanto você editava. Feche o editor e abra de novo." };
@@ -138,8 +203,8 @@ export async function salvarEdicao(ator: Ator, parceiroId: string, baseNumero: n
   });
 }
 
-export async function gerarDefinitivo(ator: Ator, parceiroId: string): Promise<Resp<{ numero: number }>> {
-  const c = await documentoDoParceiro(parceiroId);
+export async function gerarDefinitivo(ator: Ator, parceiroId: string, qual: Qual = "associacao"): Promise<Resp<{ numero: number }>> {
+  const c = await documentoDoParceiro(parceiroId, qual);
   if (!c) return { ok: false, erro: "Documento não encontrado." };
   if (c.status !== "em_edicao") return { ok: false, erro: "O documento não está em edição." };
   const ultima = await ultimaVersao(c.id);
@@ -156,8 +221,8 @@ export async function gerarDefinitivo(ator: Ator, parceiroId: string): Promise<R
   });
 }
 
-export async function reabrir(ator: Ator, parceiroId: string): Promise<Resp> {
-  const c = await documentoDoParceiro(parceiroId);
+export async function reabrir(ator: Ator, parceiroId: string, qual: Qual = "associacao"): Promise<Resp> {
+  const c = await documentoDoParceiro(parceiroId, qual);
   if (c?.status !== "definitivo") return { ok: false, erro: "Só dá para reabrir um documento pronto que ainda não foi enviado." };
   await prisma.$transaction(async (tx) => {
     await tx.contratos_cv.update({ where: { id: c.id }, data: { status: "em_edicao", definitivo_em: null, definitivo_por: null, updated_at: new Date() } });
@@ -166,8 +231,8 @@ export async function reabrir(ator: Ator, parceiroId: string): Promise<Resp> {
   return { ok: true };
 }
 
-export async function abrirVersao(ator: Ator, parceiroId: string, versaoId: string, formato: "docx" | "pdf"): Promise<Resp<{ url: string }>> {
-  const c = await documentoDoParceiro(parceiroId);
+export async function abrirVersao(ator: Ator, parceiroId: string, versaoId: string, formato: "docx" | "pdf", qual: Qual = "associacao"): Promise<Resp<{ url: string }>> {
+  const c = await documentoDoParceiro(parceiroId, qual);
   const v = c ? await prisma.contratos_cv_versoes.findFirst({ where: { id: versaoId, contrato_id: c.id }, select: { numero: true, arquivo_caminho: true, pdf_caminho: true } }) : null;
   const caminho = v ? (formato === "pdf" ? v.pdf_caminho : v.arquivo_caminho) : null;
   const url = caminho ? await criarUrlAssinadaDocumentoGerado(caminho, 600) : null;
@@ -177,8 +242,8 @@ export async function abrirVersao(ator: Ator, parceiroId: string, versaoId: stri
 }
 
 // link curto (72 horas) para o corretor ler o PDF da versão atual
-export async function linkDoAssociado(ator: Ator, parceiroId: string): Promise<Resp<{ url: string }>> {
-  const c = await documentoDoParceiro(parceiroId);
+export async function linkDoAssociado(ator: Ator, parceiroId: string, qual: Qual = "associacao"): Promise<Resp<{ url: string }>> {
+  const c = await documentoDoParceiro(parceiroId, qual);
   const v = c ? await ultimaVersao(c.id) : null;
   if (!c || !v?.pdf_caminho) return { ok: false, erro: "Gere o documento antes." };
   const url = await criarLinkContrato({ contratoId: c.id, versao: v.numero, caminho: v.pdf_caminho, criadoPor: ator.parceiroId, segundos: 60 * 60 * 72 }).catch(() => null);
@@ -187,13 +252,15 @@ export async function linkDoAssociado(ator: Ator, parceiroId: string): Promise<R
   return { ok: true, url };
 }
 
-export async function carregarDocumento(parceiroId: string): Promise<GestaoDocTela | null> {
+export async function carregarDocumento(parceiroId: string, qual: Qual = "associacao"): Promise<GestaoDocTela | null> {
   const p = await parceiroBasico(parceiroId);
-  if (!p || !funcaoTemContrato(p.funcao)) return null;
-  const d = DOC_DO_PARCEIRO[p.funcao];
-  const c = await documentoDoParceiro(parceiroId);
+  if (!p) return null;
+  const c = await documentoDoParceiro(parceiroId, qual);
+  if (qual === "associacao" && !funcaoTemContrato(p.funcao)) return null;
+  if (qual === "distrato" && !c && p.funcao !== "Corretor") return null;
+  const d = qual === "distrato" ? { modelo: MODELO_DISTRATO, titulo: TITULO_DISTRATO } : DOC_DO_PARCEIRO[p.funcao as FuncaoComContrato];
   const base: GestaoDocTela = {
-    modo: "associacao",
+    modo: qual,
     titulo: d.titulo,
     modelo: d.modelo,
     clicksign: { configurado: clicksignConfigurado(), teste: clicksignDeTeste() },
@@ -211,6 +278,11 @@ export async function carregarDocumento(parceiroId: string): Promise<GestaoDocTe
     representantes: await candidatosParaJV(),
     eventos: []
   };
+  if (qual === "distrato") {
+    const ultima = c ? await ultimaVersao(c.id) : null;
+    const params = (ultima?.dados as { Params?: ParametrosDistrato } | null)?.Params ?? null;
+    base.distrato = { original: await contratoOriginalNoSistema(parceiroId), params, faltas: await faltasDoDistrato(parceiroId) };
+  }
   if (!c) return base;
   const [versoes, eventos, a] = await Promise.all([
     prisma.contratos_cv_versoes.findMany({ where: { contrato_id: c.id }, orderBy: { numero: "desc" }, select: { id: true, numero: true, tipo: true, origem: true, criado_por_nome: true, criado_em: true, texto: true } }),

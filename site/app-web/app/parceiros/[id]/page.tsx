@@ -10,6 +10,7 @@ import { ParceiroForm } from "@/components/parceiro-form";
 import { formatMoeda, formatData, formatDataCalendario } from "@/lib/format";
 import { ParceiroDetalhe, type AbaParceiro } from "@/components/parceiro-detalhe";
 import { ContratoAssociacao } from "@/components/contrato-associacao";
+import { DistratoAssociacao } from "@/components/distrato-associacao";
 import { carregarDocumento, faltasDoCadastro, funcaoTemContrato } from "@/lib/parceiros/contrato";
 import { historicoDoParceiro } from "@/lib/parceiros/historico";
 import { atualizarParceiroAction, apagarParceiroAction } from "../actions";
@@ -102,9 +103,9 @@ export default async function ParceiroDetalhePage({
   const emAbas = FUNCOES_EM_ABAS.includes(parceiro.funcao);
   const podeEditar = !!session && nivelEmModulos(acessosDaSessao(session), ["parceiros"]) === "editar";
   const comContrato = funcaoTemContrato(parceiro.funcao);
-  const [docContrato, faltas, historico] = emAbas
-    ? await Promise.all([comContrato ? carregarDocumento(id) : null, comContrato ? faltasDoCadastro(id) : [], historicoDoParceiro(id)])
-    : [null, [] as string[], []];
+  const [docContrato, docDistrato, faltas, historico] = emAbas
+    ? await Promise.all([comContrato ? carregarDocumento(id) : null, comContrato ? carregarDocumento(id, "distrato") : null, comContrato ? faltasDoCadastro(id) : [], historicoDoParceiro(id)])
+    : [null, null, [] as string[], []];
 
   const desde = primeiraTransacao?.data_assinatura ?? primeiraTransacao?.created_at ?? parceiro.data_entrada ?? null;
 
@@ -151,6 +152,11 @@ export default async function ParceiroDetalhePage({
             docContrato ? (
               <>
                 <ContratoAssociacao parceiroId={parceiro.id} dados={docContrato} podeEditar={podeEditar} faltas={faltas} />
+                {docDistrato && (
+                  <Cartao titulo="Distrato do contrato de associação">
+                    <DistratoAssociacao parceiroId={parceiro.id} dados={docDistrato} podeEditar={podeEditar} />
+                  </Cartao>
+                )}
                 {contrato && (
                   <Cartao titulo="Registro anterior do contrato">
                     <div className="text-xs text-gray-600">

@@ -54,6 +54,6 @@ export async function concluirAssinatura(
 export async function concluirDoDocumento(tx: Tx, d: { contratoId: string; data: string; obs: string; ator: Ator | null; tipo: string; detalhe: Record<string, unknown> }) {
   const c = await tx.contratos_cv.findUnique({ where: { id: d.contratoId }, select: { gestao_id: true, parceiro_id: true, modelo: true } });
   if (c?.gestao_id) return concluirAssinatura(tx, { ...d, gestaoId: c.gestao_id });
-  if (c?.parceiro_id && c.modelo === "distrato_associacao_corretor") return concluirDistrato(tx, { ...d, parceiroId: c.parceiro_id });
+  if (c?.parceiro_id && c.modelo.startsWith("distrato_associacao")) return concluirDistrato(tx, { ...d, parceiroId: c.parceiro_id });
   if (c?.parceiro_id) return concluirAssociacao(tx, { ...d, parceiroId: c.parceiro_id });
 }

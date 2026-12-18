@@ -1412,7 +1412,6 @@ export type ParametrosDistrato = {
   origem: "sistema" | "informado"; // o contrato original estava no sistema ou foi confirmado pelo administrativo
   confirmadoPor?: string;
 };
-const ARQUIVO_DISTRATO = "distrato_associacao_corretor.docx";
 export async function montarDadosDistratoAssociacao(parceiroId: string, params: ParametrosDistrato): Promise<Record<string, unknown>> {
   const base = await montarDadosContratoCorretor(parceiroId);
   const p = await prisma.parceiros.findUnique({ where: { id: parceiroId }, include: { lojas: true } });
@@ -1436,8 +1435,8 @@ export async function montarDadosDistratoAssociacao(parceiroId: string, params: 
     Params: params
   };
 }
-export async function preencherDistratoAssociacao(dados: Record<string, unknown>): Promise<Buffer> {
-  return preencherTemplate(ARQUIVO_DISTRATO, dados);
+export async function preencherDistratoAssociacao(modelo: string, dados: Record<string, unknown>): Promise<Buffer> {
+  return preencherTemplate(`${modelo}.docx`, dados);
 }
 
 export async function montarDadosAssociacaoDoc(tipoDocumento: TipoDocAssociacao, parceiroId: string): Promise<Record<string, unknown>> {

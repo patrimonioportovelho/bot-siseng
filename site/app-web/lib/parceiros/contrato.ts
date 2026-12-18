@@ -24,8 +24,14 @@ export const funcaoTemContrato = (funcao: string): funcao is FuncaoComContrato =
 
 // "associacao" = o contrato de associação; "distrato" = o distrato dele (só Corretor). Os dois são documentos do parceiro.
 export type Qual = "associacao" | "distrato";
-export const MODELO_DISTRATO = "distrato_associacao_corretor";
-export const TITULO_DISTRATO = "Distrato do contrato de associação do corretor";
+// o distrato de cada função tem o seu modelo (o do estagiário cita as cláusulas do contrato de estágio)
+export const DISTRATO_DA_FUNCAO = {
+  Corretor: { modelo: "distrato_associacao_corretor", titulo: "Distrato do contrato de associação do corretor" },
+  "Corretor Estagiário": { modelo: "distrato_associacao_corretor_estagiario", titulo: "Distrato do contrato de associação do corretor estagiário" }
+} as const;
+const MODELOS_DISTRATO = Object.values(DISTRATO_DA_FUNCAO).map((d) => d.modelo);
+export const ehDistrato = (modelo: string) => MODELOS_DISTRATO.includes(modelo as never);
+const tituloDoDistrato = (modelo: string) => Object.values(DISTRATO_DA_FUNCAO).find((d) => d.modelo === modelo)?.titulo ?? "Distrato do contrato de associação";
 
 const texto = (v: unknown): string[] => (Array.isArray(v) ? v.map((x) => String(x ?? "")) : []);
 
@@ -35,7 +41,12 @@ export async function parceiroBasico(parceiroId: string) {
 
 // o contrato "ativo" do parceiro é o do modelo da função atual
 export async function documentoDoParceiro(parceiroId: string, qual: Qual = "associacao") {
-  if (qual === "distrato") return prisma.contratos_cv.findUnique({ where: { parceiro_id_modelo: { parceiro_id: parceiroId, modelo: MODELO_DISTRATO } } });
+  if (qual === "distrato") {
+    const f = await parceiroBasico(parceiroId);
+    // quem ainda está na função usa o distrato dela; depois de assinado a função muda e vale o mais recente
+    if (f && funcaoTemContrato(f.funcao)) return prisma.contratos_cv.findUnique({ where: { parceiro_id_modelo: { parceiro_id: parceiroId, modelo: DISTRATO_DA_FUNCAO[f.funcao].modelo } } });
+    return prisma.contratos_cv.findFirst({ where: { parceiro_id: parceiroId, modelo: { in: MODELOS_DISTRATO } }, orderBy: { aberto_em: "desc" } });
+  }
   const p = await parceiroBasico(parceiroId);
   if (!p || !funcaoTemContrato(p.funcao)) return null;
   return prisma.contratos_cv.findUnique({ where: { parceiro_id_modelo: { parceiro_id: parceiroId, modelo: DOC_DO_PARCEIRO[p.funcao].modelo } } });
@@ -68,8 +79,7 @@ export async function abrirDocumento(ator: Ator, parceiroId: string, qual: Qual 
   if (atual) return atual;
   const p = await parceiroBasico(parceiroId);
   if (!p || !funcaoTemContrato(p.funcao)) return null;
-  if (qual === "distrato" && p.funcao !== "Corretor") return null;
-  const d = qual === "distrato" ? { modelo: MODELO_DISTRATO, titulo: TITULO_DISTRATO } : DOC_DO_PARCEIRO[p.funcao];
+  const d = qual === "distrato" ? DISTRATO_DA_FUNCAO[p.funcao] : DOC_DO_PARCEIRO[p.funcao];
   return prisma.$transaction(async (tx) => {
     const novo = await tx.contratos_cv.create({ data: { parceiro_id: parceiroId, modelo: d.modelo, aberto_por: ator.parceiroId } });
     await novoEvento(tx, novo.id, ator, "aberto", { documento: d.titulo });
@@ -84,7 +94,7 @@ async function publicarDoParceiro(
 ) {
   const parc = await parceiroBasico(c.parceiro_id!);
   if (!parc) return { ok: false as const, erro: "Parceiro não encontrado." };
-  return publicar(ator, { ...p, contrato: { ...c, transacao_id: null }, parceiro: { id: parc.nome, rotulo: c.modelo === MODELO_DISTRATO ? "Distrato de associação" : "Contrato de associação", tipoDocumento: c.modelo } });
+  return publicar(ator, { ...p, contrato: { ...c, transacao_id: null }, parceiro: { id: parc.nome, rotulo: ehDistrato(c.modelo) ? "Distrato de associação" : "Contrato de associação", tipoDocumento: c.modelo } });
 }
 
 // O que o distrato precisa para sair: o contrato original (no sistema, ou confirmado pelo administrativo) e a data de saída.
@@ -94,7 +104,7 @@ const dataValida = (v: string) => ISO.test(v) && !Number.isNaN(new Date(`${v}T00
 
 // o contrato de associação assinado que já está no sistema (data da assinatura e número na Clicksign, se foi por lá)
 export async function contratoOriginalNoSistema(parceiroId: string): Promise<{ data: string; clicksign: string | null } | null> {
-  const c = await prisma.contratos_cv.findFirst({ where: { parceiro_id: parceiroId, modelo: "contrato_associacao_corretor", status: "assinado" }, select: { id: true, assinado_em: true } });
+  const c = await prisma.contratos_cv.findFirst({ where: { parceiro_id: parceiroId, modelo: { in: ["contrato_associacao_corretor", "contrato_associacao_corretor_estagiario"] }, status: "assinado" }, orderBy: { assinado_em: "desc" }, select: { id: true, assinado_em: true } });
   if (!c?.assinado_em) return null;
   const a = await prisma.contratos_cv_assinaturas.findFirst({ where: { contrato_id: c.id, status: "assinado" }, orderBy: { criado_em: "desc" }, select: { envelope_id: true } });
   return { data: c.assinado_em.toISOString().slice(0, 10), clicksign: a?.envelope_id ?? null };
@@ -107,14 +117,14 @@ async function faltasDoDistrato(parceiroId: string): Promise<string[]> {
   if (!p.cpf) f.push("CPF");
   if (!p.estado_civil) f.push("estado civil");
   if (!p.endereco) f.push("endereço");
-  if (!p.creci) f.push("CRECI");
+  if (p.funcao === "Corretor" && !p.creci) f.push("CRECI");
   if (!p.lojas?.cidade || !p.lojas?.estado) f.push("cidade e estado da loja");
   return f;
 }
 
 async function validarDistrato(ator: Ator, parceiroId: string, e: EntradaDistrato | undefined): Promise<Resp<{ params: ParametrosDistrato }>> {
   const p = await parceiroBasico(parceiroId);
-  if (!p || p.funcao !== "Corretor") return { ok: false, erro: "O distrato de associação está disponível só para Corretor." };
+  if (!p || !funcaoTemContrato(p.funcao)) return { ok: false, erro: "O distrato de associação está disponível só para Corretor e Corretor Estagiário." };
   if (!e || !dataValida(e.dataSaida)) return { ok: false, erro: "Informe a data de saída do corretor." };
   const faltas = await faltasDoDistrato(parceiroId);
   if (faltas.length) return { ok: false, erro: `Complete o cadastro antes de gerar o distrato. Falta: ${faltas.join(", ")}.` };
@@ -140,7 +150,7 @@ export async function gerarDoCadastro(ator: Ator, parceiroId: string, qual: Qual
     params = v.params;
   }
   const c = await abrirDocumento(ator, parceiroId, qual);
-  if (!c) return { ok: false, erro: qual === "distrato" ? "O distrato de associação está disponível só para Corretor." : "Este cadastro não usa contrato de associação (só Corretor e Corretor Estagiário)." };
+  if (!c) return { ok: false, erro: qual === "distrato" ? "O distrato de associação está disponível só para Corretor e Corretor Estagiário." : "Este cadastro não usa contrato de associação (só Corretor e Corretor Estagiário)." };
   if (c.status !== "em_edicao") return { ok: false, erro: "O documento não está em edição." };
   let dados: Record<string, unknown>;
   let base: Buffer;
@@ -149,7 +159,7 @@ export async function gerarDoCadastro(ator: Ator, parceiroId: string, qual: Qual
     if (params) {
       origem = { contrato_original: params.origem, contrato_data: params.contratoData, data_saida: params.dataSaida, ...(params.confirmadoPor ? { confirmado_por: params.confirmadoPor } : {}) };
       dados = await montarDadosDistratoAssociacao(parceiroId, params);
-      base = await preencherDistratoAssociacao(dados);
+      base = await preencherDistratoAssociacao(c.modelo, dados);
     } else {
       const faltas = await faltasDoCadastro(parceiroId);
       if (faltas.length) return { ok: false, erro: `Complete o cadastro antes de gerar o contrato. Falta: ${faltas.join(", ")}.` };
@@ -257,8 +267,8 @@ export async function carregarDocumento(parceiroId: string, qual: Qual = "associ
   if (!p) return null;
   const c = await documentoDoParceiro(parceiroId, qual);
   if (qual === "associacao" && !funcaoTemContrato(p.funcao)) return null;
-  if (qual === "distrato" && !c && p.funcao !== "Corretor") return null;
-  const d = qual === "distrato" ? { modelo: MODELO_DISTRATO, titulo: TITULO_DISTRATO } : DOC_DO_PARCEIRO[p.funcao as FuncaoComContrato];
+  if (qual === "distrato" && !c && !funcaoTemContrato(p.funcao)) return null;
+  const d = qual === "distrato" ? (c ? { modelo: c.modelo, titulo: tituloDoDistrato(c.modelo) } : DISTRATO_DA_FUNCAO[p.funcao as FuncaoComContrato]) : DOC_DO_PARCEIRO[p.funcao as FuncaoComContrato];
   const base: GestaoDocTela = {
     modo: qual,
     titulo: d.titulo,

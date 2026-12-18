@@ -503,7 +503,7 @@ function Envio({
         <div className="px-5 py-3 border-b border-gray-200">
           <h4 className="text-base font-bold text-gray-900">Enviar para assinatura</h4>
           <p className="text-[11px] text-gray-500">
-            {modo === "ficha" ? "Na ficha de captação assinam só os proprietários." : modo === "distrato" ? "No distrato assinam o corretor e a JV. Quando todos assinarem, o cadastro do corretor passa para Inativo." : modo === "associacao" ? "No contrato de associação assinam o corretor e a JV, e o texto prevê duas testemunhas." : "No contrato de gestão a JV sempre assina como contratada."} Confira os dados: o convite sai direto para cada pessoa.
+            {modo === "ficha" ? "Na ficha de captação assinam só os proprietários." : modo === "distrato" ? "No distrato assinam o associado e a JV. Quando todos assinarem, o cadastro passa para Inativo." : modo === "associacao" ? "No contrato de associação assinam o corretor e a JV, e o texto prevê duas testemunhas." : "No contrato de gestão a JV sempre assina como contratada."} Confira os dados: o convite sai direto para cada pessoa.
             {teste && " (Ambiente de testes da Clicksign.)"}
           </p>
         </div>
@@ -620,7 +620,7 @@ function ModalBaixa({ A, associacao, distrato, alvo, fechar, concluir }: { A: Ac
         <p className="text-xs text-gray-600">
           {alvo.indice === null
             ? distrato
-              ? "Use quando todos já assinaram sem a Clicksign. O distrato fica registrado como assinado e o cadastro do corretor passa para Inativo."
+              ? "Use quando todos já assinaram sem a Clicksign. O distrato fica registrado como assinado e o cadastro passa para Inativo."
               : associacao
               ? "Use quando todos já assinaram sem a Clicksign. O contrato fica registrado como assinado na data informada."
               : "Use quando todos já assinaram sem a Clicksign. O prazo passa a contar da data informada e o card vai para Gestão Ativa do Imóvel."

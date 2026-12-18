@@ -1,6 +1,6 @@
 "use client";
 
-// Distrato do contrato de associação do corretor, na ficha do parceiro: só dá para fazer quem já tinha contrato
+// Distrato do contrato de associação do corretor e do estagiário, na ficha do parceiro: só dá para fazer quem já tinha contrato
 // (assinado no sistema, ou confirmado aqui pelo administrativo). Depois de assinado por todos o cadastro vira Inativo.
 import { useState } from "react";
 import { GestaoDocumento, type AcoesDocumento } from "@/components/gestao-documento";
@@ -12,6 +12,7 @@ const dia = (iso: string) => iso.split("-").reverse().join("/");
 
 export function DistratoAssociacao({ parceiroId, dados, podeEditar }: { parceiroId: string; dados: GestaoDocTela; podeEditar: boolean }) {
   const d = dados.distrato;
+  const quem = dados.modelo.includes("estagiario") ? "corretor estagiário" : "corretor";
   const original = d?.original ?? null;
   const [dataSaida, setDataSaida] = useState(d?.params?.dataSaida ?? "");
   const [contratoData, setContratoData] = useState(d?.params?.contratoData ?? "");
@@ -44,7 +45,7 @@ export function DistratoAssociacao({ parceiroId, dados, podeEditar }: { parceiro
       {mostrarForm && (
         <div className="flex flex-col gap-3">
           <p className="text-xs text-gray-600">
-            O distrato só pode ser feito para quem já tinha contrato de associação. Quando ele for assinado por todos (Clicksign ou baixa manual), o cadastro do corretor passa automaticamente para <strong>Inativo</strong>
+            O distrato só pode ser feito para quem já tinha contrato de associação. Quando ele for assinado por todos (Clicksign ou baixa manual), o cadastro do {quem} passa automaticamente para <strong>Inativo</strong>
             , com a data de saída abaixo.
           </p>
           {original ? (
@@ -53,10 +54,10 @@ export function DistratoAssociacao({ parceiroId, dados, podeEditar }: { parceiro
             </div>
           ) : (
             <div className="border border-amber-200 bg-amber-50 rounded-lg p-3 flex flex-col gap-2">
-              <div className="text-xs text-amber-900">Não há contrato de associação assinado no sistema para este corretor. Confirme que o contrato existe e informe quando foi assinado.</div>
+              <div className="text-xs text-amber-900">Não há contrato de associação assinado no sistema para este {quem}. Confirme que o contrato existe e informe quando foi assinado.</div>
               <label className="text-xs text-gray-800 flex items-center gap-2">
                 <input type="checkbox" checked={confirmado} disabled={!editavel} onChange={(e) => setConfirmado(e.target.checked)} />
-                Confirmo que este corretor já tinha contrato de associação assinado
+                Confirmo que este {quem} já tinha contrato de associação assinado
               </label>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <label className="text-[11px] text-gray-700">
@@ -71,7 +72,7 @@ export function DistratoAssociacao({ parceiroId, dados, podeEditar }: { parceiro
             </div>
           )}
           <label className="text-[11px] text-gray-700 sm:max-w-xs">
-            Data de saída do corretor
+            Data de saída do {quem}
             <input type="date" className={CAMPO} value={dataSaida} disabled={!editavel} onChange={(e) => setDataSaida(e.target.value)} />
           </label>
           {d && d.faltas.length > 0 && editavel && (

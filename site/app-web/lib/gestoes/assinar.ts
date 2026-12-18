@@ -76,7 +76,7 @@ export async function sugeridosDoParceiro(parceiroId: string): Promise<Signatari
 
 // A JV sempre assina o contrato de gestão e o de associação, mesmo que a tela mande a lista sem ela.
 async function comImobiliaria(modelo: string, lista: SignatarioGestaoForm[]): Promise<SignatarioGestaoForm[]> {
-  if (modelo === "contrato_associacao_corretor" || modelo === "contrato_associacao_corretor_estagiario" || modelo === "distrato_associacao_corretor") {
+  if (modelo === "contrato_associacao_corretor" || modelo === "contrato_associacao_corretor_estagiario" || modelo.startsWith("distrato_associacao")) {
     const rep = await representante();
     if (!rep) return lista;
     // quem assina pela JV pode ter sido trocado na tela: o que vale é o papel, não o e-mail
@@ -125,7 +125,7 @@ export async function enviarGestaoParaAssinatura(ator: Ator, ref: string, entrad
   let nome: string;
   if (c.parceiro_id) {
     const p = await prisma.parceiros.findUnique({ where: { id: c.parceiro_id }, select: { nome: true } });
-    nome = `${c.modelo === "distrato_associacao_corretor" ? "Distrato de associação" : c.modelo === "contrato_associacao_corretor_estagiario" ? "Contrato de associação (estagiário)" : "Contrato de associação"} ${p?.nome ?? c.parceiro_id.slice(0, 8).toUpperCase()}`;
+    nome = `${c.modelo.startsWith("distrato_associacao") ? "Distrato de associação" : c.modelo === "contrato_associacao_corretor_estagiario" ? "Contrato de associação (estagiário)" : "Contrato de associação"} ${p?.nome ?? c.parceiro_id.slice(0, 8).toUpperCase()}`;
   } else {
     const g = await prisma.gestoes.findUnique({ where: { id: c.gestao_id ?? "" }, select: { id_legado: true } });
     const identificador = g?.id_legado ?? ref.slice(0, 8).toUpperCase();

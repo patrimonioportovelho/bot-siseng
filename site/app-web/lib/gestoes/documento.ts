@@ -10,7 +10,7 @@ import { compararTextos, publicar, ultimaVersao, type Alteracao } from "@/lib/co
 import { criarLinkContrato } from "@/lib/contratos/links";
 import { trechosAlterados } from "@/lib/gestoes/alteracoes";
 import { vencimentoDe } from "@/lib/gestoes/conclusao";
-import { sugeridosDaGestao } from "@/lib/gestoes/assinar";
+import { candidatosParaJV, sugeridosDaGestao } from "@/lib/gestoes/assinar";
 import { clicksignConfigurado, clicksignDeTeste } from "@/lib/clicksign/api";
 import type { SignatarioGestao, SignatarioGestaoForm } from "@/lib/gestoes/assinatura-tipos";
 
@@ -179,6 +179,8 @@ export type GestaoDocTela = {
   trechos: string[];
   assinatura: { status: string; temEnvelope: boolean; aviso: string | null; temArquivo: boolean; signatarios: SignatarioGestao[] } | null;
   sugeridos: SignatarioGestaoForm[];
+  // quem pode ser escolhido para assinar pela JV (só nos documentos em que a JV assina)
+  representantes?: SignatarioGestaoForm[];
   eventos: { seq: number; tipo: string; quem: string | null; ts: string; detalhe: Record<string, unknown> }[];
 };
 
@@ -188,6 +190,7 @@ export async function carregarDocumentoGestao(gestaoId: string): Promise<GestaoD
   const d = docDaGestao(g.tipo);
   const c = await documentoDaGestao(gestaoId);
   const sugeridos = await sugeridosDaGestao(gestaoId);
+  const representantes = d.modelo === "contrato_gestao" ? await candidatosParaJV() : undefined;
   const assinadoEm = c?.assinado_em?.toISOString().slice(0, 10) ?? null;
   const base: GestaoDocTela = {
     titulo: d.titulo,
@@ -204,6 +207,7 @@ export async function carregarDocumentoGestao(gestaoId: string): Promise<GestaoD
     trechos: [],
     assinatura: null,
     sugeridos,
+    representantes,
     eventos: []
   };
   if (!c) return base;

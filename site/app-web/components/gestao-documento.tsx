@@ -399,6 +399,7 @@ export function GestaoDocumento({ area, gestaoId, dados, podeEditar, abrirEditor
           lista={envio}
           mudar={setEnvio}
           modo={associacao ? "associacao" : ficha ? "ficha" : "gestao"}
+          representantes={dados.representantes ?? []}
           teste={dados.clicksign.teste}
           configurado={dados.clicksign.configurado}
           ocupado={ocupado}
@@ -472,6 +473,7 @@ function Envio({
   lista,
   mudar,
   modo,
+  representantes,
   teste,
   configurado,
   ocupado,
@@ -482,6 +484,7 @@ function Envio({
   lista: SignatarioGestaoForm[];
   mudar: (l: SignatarioGestaoForm[]) => void;
   modo: "ficha" | "gestao" | "associacao";
+  representantes: SignatarioGestaoForm[];
   teste: boolean;
   configurado: boolean;
   ocupado: boolean;
@@ -513,6 +516,28 @@ function Envio({
                   </button>
                 )}
               </div>
+              {!ficha && s.papel.includes("JV") && representantes.length > 0 && (
+                <label className="text-[11px] text-gray-700 flex flex-col gap-1">
+                  Quem assina pela JV
+                  <select
+                    className={CAMPO}
+                    value={representantes.find((r) => r.cpf === s.cpf)?.cpf ?? ""}
+                    onChange={(e) => {
+                      const r = representantes.find((x) => x.cpf === e.target.value);
+                      if (r) trocar(i, { nome: r.nome, email: r.email, cpf: r.cpf, telefone: r.telefone, nascimento: r.nascimento, canal: r.canal, fora: false });
+                    }}
+                  >
+                    <option value="" disabled>
+                      Outra pessoa (preencha abaixo)
+                    </option>
+                    {representantes.map((r) => (
+                      <option key={r.cpf} value={r.cpf}>
+                        {r.nome} · {r.email}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <input className={CAMPO} placeholder="Nome e sobrenome" value={s.nome} onChange={(e) => trocar(i, { nome: e.target.value })} />
               <label className="text-[11px] text-gray-700 flex items-center gap-2">
                 <input type="checkbox" checked={!!s.fora} onChange={(e) => trocar(i, { fora: e.target.checked })} />

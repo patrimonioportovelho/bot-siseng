@@ -9,7 +9,7 @@ import { clausulasMudadas, itensMudados } from "@/lib/contratos/blocos";
 import { compararTextos, publicar, ultimaVersao, type Alteracao } from "@/lib/contratos/servico";
 import { criarLinkContrato } from "@/lib/contratos/links";
 import { trechosAlterados } from "@/lib/gestoes/alteracoes";
-import { sugeridosDoParceiro } from "@/lib/gestoes/assinar";
+import { candidatosParaJV, sugeridosDoParceiro } from "@/lib/gestoes/assinar";
 import { clicksignConfigurado, clicksignDeTeste } from "@/lib/clicksign/api";
 import type { GestaoDocTela } from "@/lib/gestoes/documento";
 
@@ -208,6 +208,7 @@ export async function carregarDocumento(parceiroId: string): Promise<GestaoDocTe
     trechos: [],
     assinatura: null,
     sugeridos: await sugeridosDoParceiro(parceiroId),
+    representantes: await candidatosParaJV(),
     eventos: []
   };
   if (!c) return base;

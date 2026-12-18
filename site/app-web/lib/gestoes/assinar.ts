@@ -36,6 +36,16 @@ async function representante(): Promise<SignatarioForm | null> {
   return rep ? paraAssinar(rep, "Contratada (JV Imobiliária)", "intervening") : null;
 }
 
+// quem pode assinar pela JV: a pessoa que vem de padrão e as demais da equipe com e-mail e CPF cadastrados
+export async function candidatosParaJV(): Promise<SignatarioForm[]> {
+  const lista = await prisma.parceiros.findMany({
+    where: { status_funcao: "Ativo", funcao: { in: ["Administrativo", "Corretor"] }, email: { contains: "@" }, cpf: { not: null } },
+    orderBy: { nome: "asc" },
+    select: PESSOA
+  });
+  return lista.map((p) => paraAssinar(p, "", "intervening"));
+}
+
 export async function sugeridosDaGestao(gestaoId: string): Promise<SignatarioForm[]> {
   const g = await prisma.gestoes.findUnique({
     where: { id: gestaoId },
@@ -70,10 +80,13 @@ async function comImobiliaria(modelo: string, lista: SignatarioGestaoForm[]): Pr
   if (modelo === "contrato_associacao_corretor" || modelo === "contrato_associacao_corretor_estagiario") {
     const rep = await representante();
     if (!rep) return lista;
+    // quem assina pela JV pode ter sido trocado na tela: o que vale é o papel, não o e-mail
+    if (lista.some((x) => x.papel.includes("JV"))) return lista;
     const igual = (x: SignatarioForm) => (!!rep.email && x.email.trim().toLowerCase() === rep.email.trim().toLowerCase()) || (!!rep.cpf && x.cpf.replace(/\D/g, "") === rep.cpf.replace(/\D/g, ""));
     return lista.some(igual) ? lista : [...lista, { ...rep, papel: "Imobiliária (JV Imobiliária)" }];
   }
   if (modelo !== "contrato_gestao") return lista;
+  if (lista.some((x) => x.papel.includes("JV"))) return lista;
   const rep = await representante();
   if (!rep) return lista;
   const igual = (s: SignatarioForm) => (!!rep.email && s.email.trim().toLowerCase() === rep.email.trim().toLowerCase()) || (!!rep.cpf && s.cpf.replace(/\D/g, "") === rep.cpf.replace(/\D/g, ""));

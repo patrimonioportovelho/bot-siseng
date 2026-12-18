@@ -4,12 +4,23 @@ import { notFound } from "next/navigation";
 import { Topbar } from "@/components/topbar";
 import { prisma } from "@/lib/prisma";
 import { getAdminSession } from "@/lib/auth";
+import { acessosDaSessao, nivelEmModulos } from "@/lib/acessos";
 import { resolverUrlDocumentoGerado } from "@/lib/supabase-admin";
 import { ParceiroForm } from "@/components/parceiro-form";
 import { formatMoeda, formatData, formatDataCalendario } from "@/lib/format";
+import { ParceiroDetalhe, type AbaParceiro } from "@/components/parceiro-detalhe";
+import { ContratoAssociacao } from "@/components/contrato-associacao";
+import { carregarDocumento, faltasDoCadastro, funcaoTemContrato } from "@/lib/parceiros/contrato";
+import { historicoDoParceiro } from "@/lib/parceiros/historico";
 import { atualizarParceiroAction, apagarParceiroAction } from "../actions";
 
 export const dynamic = "force-dynamic";
+// o envio para a Clicksign faz várias chamadas seguidas
+export const maxDuration = 60;
+
+// Administrativo, Corretor e Corretor Estagiário abrem no mesmo formato da compra e venda (resumo e abas).
+const FUNCOES_EM_ABAS = ["Administrativo", "Corretor", "Corretor Estagiário"];
+const ABAS: AbaParceiro[] = ["informacoes", "comissionamento", "atividade", "contrato", "historico"];
 
 const FUNCOES_COM_COMISSIONAMENTO = ["Corretor", "Corretor Estagiário"];
 
@@ -27,10 +38,10 @@ export default async function ParceiroDetalhePage({
   searchParams
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ salvo?: string }>;
+  searchParams: Promise<{ salvo?: string; aba?: string }>;
 }) {
   const { id } = await params;
-  const { salvo } = await searchParams;
+  const { salvo, aba } = await searchParams;
   const session = await getAdminSession();
 
   const [parceiro, lojas, bancos, estados, cidades] = await Promise.all([
@@ -88,6 +99,13 @@ export default async function ParceiroDetalhePage({
   const totalHonorarios = pagamentos.reduce((soma, p) => soma + Number(p.valor_parceiro ?? 0), 0);
   const mostrarComissionamento = FUNCOES_COM_COMISSIONAMENTO.includes(parceiro.funcao);
 
+  const emAbas = FUNCOES_EM_ABAS.includes(parceiro.funcao);
+  const podeEditar = !!session && nivelEmModulos(acessosDaSessao(session), ["parceiros"]) === "editar";
+  const comContrato = funcaoTemContrato(parceiro.funcao);
+  const [docContrato, faltas, historico] = emAbas
+    ? await Promise.all([comContrato ? carregarDocumento(id) : null, comContrato ? faltasDoCadastro(id) : [], historicoDoParceiro(id)])
+    : [null, [] as string[], []];
+
   const desde = primeiraTransacao?.data_assinatura ?? primeiraTransacao?.created_at ?? parceiro.data_entrada ?? null;
 
   return (
@@ -117,6 +135,59 @@ export default async function ParceiroDetalhePage({
         </div>
       )}
 
+      {emAbas ? (
+        <ParceiroDetalhe
+          parceiro={parceiro}
+          lojaNome={lojas.find((l) => l.id === parceiro.loja_id)?.nome ?? "—"}
+          desde={desde ? formatDataCalendario(desde) : null}
+          formProps={{ lojas, bancos, estados, cidades, action: atualizarParceiroAction, isAdm: session?.isAdm ?? false }}
+          imoveis={imoveis.map((im) => ({ id: im.id, titulo: im.endereco ?? "—", detalhe: `${im.status_imovel ?? "—"} · ${formatMoeda(im.valor_venda)}` }))}
+          clientes={clientes.map((c) => ({ id: c.id, titulo: c.nome, detalhe: `${c.tipo_cliente} · ${c.telefone ?? "—"}` }))}
+          avaliacoes={avaliacoes.map((a) => ({ id: a.id, titulo: a.clientes?.nome ?? "—", detalhe: `${a.bancos?.nome ?? "—"} · ${a.status} · ${formatMoeda(a.valor_aprovado)}` }))}
+          pagamentos={pagamentos.map((p) => ({ id: p.id, titulo: formatMoeda(p.valor_parceiro), detalhe: `${p.status} · ${formatDataCalendario(p.data_recebimento)}` }))}
+          totalHonorarios={totalHonorarios}
+          contratoRotulo={comContrato ? "Contrato de associação" : ""}
+          contrato={
+            docContrato ? (
+              <>
+                <ContratoAssociacao parceiroId={parceiro.id} dados={docContrato} podeEditar={podeEditar} faltas={faltas} />
+                {contrato && (
+                  <Cartao titulo="Registro anterior do contrato">
+                    <div className="text-xs text-gray-600">
+                      <span className="font-medium text-gray-800">{contrato.status}</span> · fee {formatMoeda(contrato.fee)} · compra{" "}
+                      {contrato.porc_compr ? `${Number(contrato.porc_compr) * 100}%` : "—"} · venda {contrato.porc_vend ? `${Number(contrato.porc_vend) * 100}%` : "—"}
+                    </div>
+                  </Cartao>
+                )}
+              </>
+            ) : null
+          }
+          documentos={
+            documentos.length > 0 ? (
+              <Cartao titulo="Documentos gerados">
+                <div className="flex flex-col gap-1.5">
+                  {documentosComUrl.map((d) => (
+                    <div key={d.id} className="text-xs text-gray-600 border-b border-gray-50 pb-1.5">
+                      <span className="font-medium text-gray-800">{d.tipo_documento}</span>{" "}
+                      <span className="text-gray-400">
+                        · {d.status} · {formatData(d.gerado_em)}
+                      </span>
+                      {d.urlResolvida && (
+                        <a href={d.urlResolvida} target="_blank" rel="noopener noreferrer" className="text-primary ml-2">
+                          abrir
+                        </a>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </Cartao>
+            ) : null
+          }
+          historico={historico}
+          abaInicial={ABAS.includes(aba as AbaParceiro) ? (aba as AbaParceiro) : null}
+        />
+      ) : (
+        <>
       <div className="text-sm font-bold text-gray-800 mb-1">{parceiro.nome}</div>
       <div className="text-xs text-gray-500 mb-0.5">
         {parceiro.funcao} · {parceiro.status_funcao}
@@ -231,6 +302,8 @@ export default async function ParceiroDetalhePage({
             </Cartao>
           )}
         </div>
+      )}
+        </>
       )}
     </div>
   );

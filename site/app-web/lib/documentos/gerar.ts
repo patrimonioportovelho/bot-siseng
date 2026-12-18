@@ -1401,6 +1401,15 @@ export async function preencherGestaoDoc(tipoDocumento: TipoDocGestao, dados: Re
   return preencherTemplate(ARQUIVO_TEMPLATE[tipoDocumento], dados);
 }
 
+// Contrato de associação do corretor e do corretor estagiário também passam pelo fluxo controlado.
+export type TipoDocAssociacao = "contrato_associacao_corretor" | "contrato_associacao_corretor_estagiario";
+export async function montarDadosAssociacaoDoc(tipoDocumento: TipoDocAssociacao, parceiroId: string): Promise<Record<string, unknown>> {
+  return montarDadosDoMerge(tipoDocumento, parceiroId);
+}
+export async function preencherAssociacaoDoc(tipoDocumento: TipoDocAssociacao, dados: Record<string, unknown>): Promise<Buffer> {
+  return preencherTemplate(ARQUIVO_TEMPLATE[tipoDocumento], dados);
+}
+
 export async function converterSeConfigurado(docx: Buffer): Promise<{ buffer: Buffer; extensao: "pdf" | "docx" }> {
   return DOCUMENT_CONVERTER_URL ? converterParaPdf(docx) : { buffer: docx, extensao: "docx" };
 }

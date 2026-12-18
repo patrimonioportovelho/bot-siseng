@@ -3,6 +3,7 @@
 // Dali para a Comercialização, só o administrativo move.
 import { prisma } from "@/lib/prisma";
 import { novoEvento, type Ator } from "@/lib/contratos/cadeia";
+import { concluirAssociacao } from "@/lib/parceiros/conclusao";
 
 type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 const AINDA_EM_CAPTACAO = ["captacao_ficha", "captacao_exclusiva"];
@@ -47,4 +48,11 @@ export async function concluirAssinatura(
       dados_depois: { coluna: move ? "gestao_ativa" : g.coluna, data_assinatura: assinadoEm }
     }
   });
+}
+
+// Conclui o documento onde quer que ele esteja: na gestão (ficha e contrato de gestão) ou no parceiro (contrato de associação).
+export async function concluirDoDocumento(tx: Tx, d: { contratoId: string; data: string; obs: string; ator: Ator | null; tipo: string; detalhe: Record<string, unknown> }) {
+  const c = await tx.contratos_cv.findUnique({ where: { id: d.contratoId }, select: { gestao_id: true, parceiro_id: true } });
+  if (c?.gestao_id) return concluirAssinatura(tx, { ...d, gestaoId: c.gestao_id });
+  if (c?.parceiro_id) return concluirAssociacao(tx, { ...d, parceiroId: c.parceiro_id });
 }

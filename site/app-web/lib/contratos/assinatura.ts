@@ -5,7 +5,7 @@ import { verificarPin } from "@/lib/pin";
 import { baixarDocumentoGerado, criarUrlAssinadaDocumentoGerado, subirDocumentoGerado } from "@/lib/supabase-admin";
 import { novoEvento, sha256, type Ator } from "@/lib/contratos/cadeia";
 import { cadastroPendente } from "@/lib/contratos/servico";
-import { concluirAssinatura, diaDe } from "@/lib/gestoes/conclusao";
+import { concluirDoDocumento, diaDe } from "@/lib/gestoes/conclusao";
 import { registrarNaTransacao } from "@/lib/transacoes/contrato-assinado";
 import type { SignatarioGestao } from "@/lib/gestoes/assinatura-tipos";
 import { ErroClicksign, clicksign, clicksignConfigurado, enderecoDeArquivoConfiavel } from "@/lib/clicksign/api";
@@ -227,8 +227,8 @@ async function finalizar(assinaturaId: string, contratoId: string, url: string, 
     await tx.$queryRaw`select id from contratos_cv_assinaturas where id = ${assinaturaId}::uuid for update`;
     const a = await tx.contratos_cv_assinaturas.findUnique({ where: { id: assinaturaId } });
     if (!a || a.status !== "enviado") return;
-    const dono = await tx.contratos_cv.findUnique({ where: { id: contratoId }, select: { gestao_id: true, transacao_id: true } });
-    if (dono?.gestao_id) {
+    const dono = await tx.contratos_cv.findUnique({ where: { id: contratoId }, select: { gestao_id: true, parceiro_id: true, transacao_id: true } });
+    if (dono?.gestao_id || dono?.parceiro_id) {
       // ficha / contrato de gestão: ainda pode faltar a baixa de quem assina por gov, certificado ou papel
       const lista = a.signatarios as unknown as SignatarioGestao[];
       for (const s of lista) if (!s.fora && !s.assinado_em) s.assinado_em = quando.toISOString();
@@ -239,7 +239,7 @@ async function finalizar(assinaturaId: string, contratoId: string, url: string, 
       });
       if (!faltam.length) {
         const data = lista.map((s) => diaDe(s.assinado_em!)).sort().pop()!;
-        await concluirAssinatura(tx, { contratoId, gestaoId: dono.gestao_id, data, obs: "Assinado pela Clicksign", ator: null, tipo: "assinado_clicksign", detalhe: { versao: a.versao_numero, pdf_sha256: hash } });
+        await concluirDoDocumento(tx, { contratoId, data, obs: "Assinado pela Clicksign", ator: null, tipo: "assinado_clicksign", detalhe: { versao: a.versao_numero, pdf_sha256: hash } });
       } else if (!a.pdf_assinado_caminho) await novoEvento(tx, contratoId, null, "clicksign_concluido", { faltam, pdf_sha256: hash });
       return;
     }

@@ -2476,6 +2476,8 @@ model contratos_cv {
   transacao_id   String?   @unique @db.Uuid
   // ficha de captação e contrato de gestão: o documento pertence à gestão (um ou outro, nunca os dois)
   gestao_id      String?   @unique @db.Uuid
+  // contrato de associação do corretor / corretor estagiário: o documento pertence ao parceiro
+  parceiro_id    String?   @db.Uuid
   status         String    @default("em_edicao")
   ajustes        Json      @default("{\"clausulas\": []}")
   versao_atual   Int       @default(0)
@@ -2487,6 +2489,8 @@ model contratos_cv {
   assinado_por   String?   @db.Uuid
   assinado_obs   String?
   updated_at     DateTime  @default(now()) @db.Timestamptz(6)
+
+  @@unique([parceiro_id, modelo])
 }
 
 model contratos_cv_versoes {

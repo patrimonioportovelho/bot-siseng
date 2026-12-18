@@ -427,9 +427,11 @@ async function garantirPdf(contratoId: string, transacaoId: string, v: { numero:
 }
 
 type Publicacao = {
-  contrato: { id: string; transacao_id: string | null; gestao_id?: string | null; versao_atual: number; modelo: string };
+  contrato: { id: string; transacao_id: string | null; gestao_id?: string | null; parceiro_id?: string | null; versao_atual: number; modelo: string };
   // documento de gestão: como ele é chamado na linha de verificação e onde aparece nos documentos gerados
   gestao?: { id: string; rotulo: string; tipoDocumento: string };
+  // contrato de associação: o documento pertence ao parceiro
+  parceiro?: { id: string; rotulo: string; tipoDocumento: string };
   tipo: "minuta" | "definitivo";
   origem: "cadastro" | "edicao" | "definitivo";
   docxBase: Buffer;
@@ -442,14 +444,14 @@ type Publicacao = {
 // (versão + evento) numa única transação do banco.
 export async function publicar(ator: Ator, pub: Publicacao): Promise<Resp<{ numero: number }>> {
   const t = pub.contrato.transacao_id ? await prisma.transacoes.findUnique({ where: { id: pub.contrato.transacao_id }, select: { id_legado: true } }) : null;
-  const identificador = t?.id_legado ?? pub.contrato.transacao_id ?? pub.gestao!.id;
+  const identificador = t?.id_legado ?? pub.contrato.transacao_id ?? pub.gestao?.id ?? pub.parceiro!.id;
   const numero = pub.contrato.versao_atual + 1;
   const textoFinal = paragrafosEditaveis(pub.docxBase).map((p) => p.texto);
   const codigo = codigoDoTexto(textoFinal);
   let docx: Buffer;
   let pdf: Buffer;
   try {
-    const verificacao = `SisEng · ${pub.gestao?.rotulo ?? "Contrato"} ${identificador} · ${pub.tipo === "minuta" ? "minuta" : "versão definitiva"} ${numero} · código de verificação ${codigo}`;
+    const verificacao = `SisEng · ${pub.gestao?.rotulo ?? pub.parceiro?.rotulo ?? "Contrato"} ${identificador} · ${pub.tipo === "minuta" ? "minuta" : "versão definitiva"} ${numero} · código de verificação ${codigo}`;
     docx = retocarContrato(pub.docxBase, { faixa: pub.tipo === "minuta" ? `MINUTA — VERSÃO ${numero} — NÃO VÁLIDA PARA ASSINATURA` : undefined, verificacao });
     pdf = await pdfDe(docx, verificacao);
   } catch (e) {
@@ -497,7 +499,9 @@ export async function publicar(ator: Ator, pub: Publicacao): Promise<Resp<{ nume
   });
   if (pub.tipo === "definitivo") {
     // também aparece na lista de documentos gerados da transação, como os contratos de antes
-    const onde = pub.gestao
+    const onde = pub.parceiro
+      ? { entidade_tipo: "parceiro", entidade_id: pub.contrato.parceiro_id!, tipo_documento: pub.parceiro.tipoDocumento }
+      : pub.gestao
       ? { entidade_tipo: "gestao", entidade_id: pub.contrato.gestao_id!, tipo_documento: pub.gestao.tipoDocumento }
       : { entidade_tipo: "transacao", entidade_id: pub.contrato.transacao_id!, tipo_documento: MODELOS_CONTRATO[modeloDe(pub.contrato)].tipoDocumento };
     await prisma.documentos_gerados.create({ data: { ...onde, arquivo_caminho: caminhoPdf, status: "Sucesso" } }).catch(() => undefined);

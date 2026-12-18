@@ -74,11 +74,39 @@ function detalhe(d: Record<string, unknown>): string {
 }
 
 type Area = "portal" | "admin";
+
+const ACOES_GESTAO = {
+  abrirAssinadoGestaoAction,
+  abrirVersaoGestaoAction,
+  atualizarAssinaturaGestaoAction,
+  baixaPessoaGestaoAction,
+  baixaTotalGestaoAction,
+  cancelarEnvioGestaoAction,
+  enviarGestaoAction,
+  gerarDefinitivoGestaoAction,
+  lerTextoGestaoAction,
+  linkClienteGestaoAction,
+  prepararAnexoAssinadoAction,
+  prepararDocumentoAction,
+  reabrirGestaoAction,
+  reenviarConvitesGestaoAction,
+  salvarEdicaoGestaoAction
+};
+type SemAreaEId<F> = F extends (area: Area, id: string, ...resto: infer R) => infer T ? (...resto: R) => T : never;
+// As ações do documento, já sem "quem" e "qual": a ficha e o contrato de gestão usam as da gestão; o contrato de
+// associação do corretor passa as dele (ver components/contrato-associacao.tsx).
+export type AcoesDocumento = { [K in keyof typeof ACOES_GESTAO]: SemAreaEId<(typeof ACOES_GESTAO)[K]> };
+function acoesDaGestao(area: Area, gestaoId: string): AcoesDocumento {
+  const f = (fn: (area: Area, id: string, ...r: never[]) => unknown) => (...r: unknown[]) => (fn as (...x: unknown[]) => unknown)(area, gestaoId, ...r);
+  return Object.fromEntries(Object.entries(ACOES_GESTAO).map(([k, fn]) => [k, f(fn as never)])) as unknown as AcoesDocumento;
+}
+
 type BaixaAberta = { indice: number | null; nome: string };
 type Resposta = { ok: true; aviso?: string; url?: string } | { ok: false; erro: string };
 
-export function GestaoDocumento({ area, gestaoId, dados, podeEditar, abrirEditor = false }: { area: Area; gestaoId: string; dados: GestaoDocTela; podeEditar: boolean; abrirEditor?: boolean }) {
+export function GestaoDocumento({ area, gestaoId, dados, podeEditar, abrirEditor = false, acoes }: { area: Area; gestaoId: string; dados: GestaoDocTela; podeEditar: boolean; abrirEditor?: boolean; acoes?: AcoesDocumento }) {
   const router = useRouter();
+  const A = acoes ?? acoesDaGestao(area, gestaoId);
   const [ocupado, setOcupado] = useState(false);
   const [erro, setErro] = useState("");
   const [msg, setMsg] = useState("");
@@ -93,6 +121,7 @@ export function GestaoDocumento({ area, gestaoId, dados, podeEditar, abrirEditor
   const { status } = dados;
   const atual = dados.versoes[0];
   const assinatura = dados.assinatura;
+  const associacao = dados.modo === "associacao";
   const ficha = dados.modelo === "ficha_captacao";
   const emEdicao = status === "em_edicao";
 
@@ -140,7 +169,7 @@ export function GestaoDocumento({ area, gestaoId, dados, podeEditar, abrirEditor
   const editarTexto = () => atual && setEditor({ versaoId: atual.id, numero: atual.numero, somenteLeitura: !(emEdicao && podeEditar) });
 
   async function copiarLink() {
-    const r = await rodar(() => linkClienteGestaoAction(area, gestaoId));
+    const r = await rodar(() => A.linkClienteGestaoAction());
     if (r?.ok && r.url) {
       setLink(r.url);
       await navigator.clipboard.writeText(r.url).then(() => setMsg("Link copiado. Vale por 72 horas."), () => undefined);
@@ -159,7 +188,7 @@ export function GestaoDocumento({ area, gestaoId, dados, podeEditar, abrirEditor
       {status === "assinado" && (
         <div className="text-xs bg-green-50 border border-green-200 rounded-lg p-3 text-green-900">
           Assinado em <strong>{dados.assinadoEm ? dia(dados.assinadoEm) : "—"}</strong>
-          {dados.assinadoObs ? ` (${dados.assinadoObs})` : ""}. {dados.vence ? <>Prazo de {dados.prazoDias} dias, vence em <strong>{dia(dados.vence)}</strong> (já está na agenda).</> : "Sem prazo informado, então não há vencimento na agenda."}
+          {dados.assinadoObs ? ` (${dados.assinadoObs})` : ""}. {associacao ? null : dados.vence ? <>Prazo de {dados.prazoDias} dias, vence em <strong>{dia(dados.vence)}</strong> (já está na agenda).</> : "Sem prazo informado, então não há vencimento na agenda."}
         </div>
       )}
 
@@ -179,10 +208,10 @@ export function GestaoDocumento({ area, gestaoId, dados, podeEditar, abrirEditor
             <button type="button" className={BTN_NEUTRO} onClick={editarTexto}>
               {emEdicao && podeEditar ? "Editar texto" : "Ver texto"}
             </button>
-            <button type="button" className={BTN_NEUTRO} onClick={() => void abrirArquivo(() => abrirVersaoGestaoAction(area, gestaoId, atual.id, "pdf"))}>
+            <button type="button" className={BTN_NEUTRO} onClick={() => void abrirArquivo(() => A.abrirVersaoGestaoAction(atual.id, "pdf"))}>
               PDF
             </button>
-            <button type="button" className={BTN_NEUTRO} onClick={() => void abrirArquivo(() => abrirVersaoGestaoAction(area, gestaoId, atual.id, "docx"))}>
+            <button type="button" className={BTN_NEUTRO} onClick={() => void abrirArquivo(() => A.abrirVersaoGestaoAction(atual.id, "docx"))}>
               Word
             </button>
             {podeEditar && status !== "assinado" && (
@@ -206,7 +235,7 @@ export function GestaoDocumento({ area, gestaoId, dados, podeEditar, abrirEditor
                 <button type="button" className={BTN_NEUTRO} onClick={() => setEditor({ versaoId: v.id, numero: v.numero, somenteLeitura: true })}>
                   Ver texto
                 </button>
-                <button type="button" className={BTN_NEUTRO} onClick={() => void abrirArquivo(() => abrirVersaoGestaoAction(area, gestaoId, v.id, "pdf"))}>
+                <button type="button" className={BTN_NEUTRO} onClick={() => void abrirArquivo(() => A.abrirVersaoGestaoAction(v.id, "pdf"))}>
                   PDF
                 </button>
               </div>
@@ -251,7 +280,7 @@ export function GestaoDocumento({ area, gestaoId, dados, podeEditar, abrirEditor
                       : "aguardando na Clicksign"}
               </span>
               {s.comprovante && (
-                <button type="button" className={BTN_NEUTRO} onClick={() => void abrirArquivo(() => abrirAssinadoGestaoAction(area, gestaoId, i))}>
+                <button type="button" className={BTN_NEUTRO} onClick={() => void abrirArquivo(() => A.abrirAssinadoGestaoAction(i))}>
                   Anexo
                 </button>
               )}
@@ -268,13 +297,13 @@ export function GestaoDocumento({ area, gestaoId, dados, podeEditar, abrirEditor
       {podeEditar && (
         <div className="flex gap-2 flex-wrap items-center">
           {(status === "sem_documento" || (emEdicao && !atual)) && (
-            <button type="button" className={BTN_PRINCIPAL} disabled={ocupado} onClick={() => void rodar(() => prepararDocumentoAction(area, gestaoId))}>
+            <button type="button" className={BTN_PRINCIPAL} disabled={ocupado} onClick={() => void rodar(() => A.prepararDocumentoAction())}>
               Preparar documento
             </button>
           )}
           {emEdicao && atual && (
             <>
-              <button type="button" className={BTN_PRINCIPAL} disabled={ocupado} onClick={() => void rodar(() => gerarDefinitivoGestaoAction(area, gestaoId), "Documento gerado. Agora envie para assinatura.")}>
+              <button type="button" className={BTN_PRINCIPAL} disabled={ocupado} onClick={() => void rodar(() => A.gerarDefinitivoGestaoAction(), "Documento gerado. Agora envie para assinatura.")}>
                 Gerar documento para assinatura
               </button>
               <button
@@ -282,7 +311,7 @@ export function GestaoDocumento({ area, gestaoId, dados, podeEditar, abrirEditor
                 className={BTN_NEUTRO}
                 disabled={ocupado}
                 title="Use depois de corrigir o cadastro. As edições feitas no texto são descartadas."
-                onClick={() => window.confirm("Refazer o texto a partir do cadastro? As edições feitas no texto serão descartadas (as versões antigas continuam guardadas).") && void rodar(() => prepararDocumentoAction(area, gestaoId), "Texto refeito a partir do cadastro.")}
+                onClick={() => window.confirm("Refazer o texto a partir do cadastro? As edições feitas no texto serão descartadas (as versões antigas continuam guardadas).") && void rodar(() => A.prepararDocumentoAction(), "Texto refeito a partir do cadastro.")}
               >
                 Refazer do cadastro
               </button>
@@ -293,17 +322,17 @@ export function GestaoDocumento({ area, gestaoId, dados, podeEditar, abrirEditor
               <button type="button" className={BTN_PRINCIPAL} disabled={ocupado} onClick={() => setEnvio(dados.sugeridos.map((s) => ({ ...s })))}>
                 Enviar para assinatura
               </button>
-              <button type="button" className={BTN_NEUTRO} disabled={ocupado} onClick={() => void rodar(() => reabrirGestaoAction(area, gestaoId))}>
+              <button type="button" className={BTN_NEUTRO} disabled={ocupado} onClick={() => void rodar(() => A.reabrirGestaoAction())}>
                 Reabrir para editar
               </button>
             </>
           )}
           {status === "em_assinatura" && assinatura?.temEnvelope && (
             <>
-              <button type="button" className={BTN_NEUTRO} disabled={ocupado} onClick={() => void rodar(() => atualizarAssinaturaGestaoAction(area, gestaoId), "Situação atualizada.")}>
+              <button type="button" className={BTN_NEUTRO} disabled={ocupado} onClick={() => void rodar(() => A.atualizarAssinaturaGestaoAction(), "Situação atualizada.")}>
                 Atualizar situação
               </button>
-              <button type="button" className={BTN_NEUTRO} disabled={ocupado} onClick={() => void rodar(() => reenviarConvitesGestaoAction(area, gestaoId), "Convites reenviados.")}>
+              <button type="button" className={BTN_NEUTRO} disabled={ocupado} onClick={() => void rodar(() => A.reenviarConvitesGestaoAction(), "Convites reenviados.")}>
                 Reenviar convites
               </button>
             </>
@@ -313,7 +342,7 @@ export function GestaoDocumento({ area, gestaoId, dados, podeEditar, abrirEditor
               type="button"
               className="text-xs text-gray-500 hover:text-red-700 underline ml-auto"
               disabled={ocupado}
-              onClick={() => window.confirm("Cancelar o envio? Quem já assinou pela Clicksign terá de assinar de novo num próximo envio.") && void rodar(() => cancelarEnvioGestaoAction(area, gestaoId), "Envio cancelado.")}
+              onClick={() => window.confirm("Cancelar o envio? Quem já assinou pela Clicksign terá de assinar de novo num próximo envio.") && void rodar(() => A.cancelarEnvioGestaoAction(), "Envio cancelado.")}
             >
               Cancelar envio
             </button>
@@ -328,7 +357,7 @@ export function GestaoDocumento({ area, gestaoId, dados, podeEditar, abrirEditor
       {podeEditar && emEdicao && atual && <p className="text-[11px] text-gray-500">Revise o texto antes. O que você alterar fica registrado com o seu nome.</p>}
       {assinatura?.temArquivo && status === "assinado" && (
         <div>
-          <button type="button" className={BTN_NEUTRO} onClick={() => void abrirArquivo(() => abrirAssinadoGestaoAction(area, gestaoId, null))}>
+          <button type="button" className={BTN_NEUTRO} onClick={() => void abrirArquivo(() => A.abrirAssinadoGestaoAction(null))}>
             Abrir o documento assinado
           </button>
         </div>
@@ -354,8 +383,7 @@ export function GestaoDocumento({ area, gestaoId, dados, podeEditar, abrirEditor
 
       {editor && (
         <Editor
-          area={area}
-          gestaoId={gestaoId}
+          A={A}
           {...editor}
           aoFechar={() => setEditor(null)}
           aoSalvar={() => {
@@ -370,14 +398,14 @@ export function GestaoDocumento({ area, gestaoId, dados, podeEditar, abrirEditor
         <Envio
           lista={envio}
           mudar={setEnvio}
-          ficha={ficha}
+          modo={associacao ? "associacao" : ficha ? "ficha" : "gestao"}
           teste={dados.clicksign.teste}
           configurado={dados.clicksign.configurado}
           ocupado={ocupado}
           erro={erro}
           fechar={() => setEnvio(null)}
           enviar={async () => {
-            const r = await rodar(() => enviarGestaoAction(area, gestaoId, envio), "Enviado para assinatura.");
+            const r = await rodar(() => A.enviarGestaoAction(envio), "Enviado para assinatura.");
             if (r?.ok) setEnvio(null);
           }}
         />
@@ -385,12 +413,12 @@ export function GestaoDocumento({ area, gestaoId, dados, podeEditar, abrirEditor
 
       {baixa && (
         <ModalBaixa
-          area={area}
-          gestaoId={gestaoId}
+          A={A}
+          associacao={associacao}
           alvo={baixa}
           fechar={() => setBaixa(null)}
           concluir={async (b) => {
-            const r = baixa.indice === null ? await baixaTotalGestaoAction(area, gestaoId, b) : await baixaPessoaGestaoAction(area, gestaoId, baixa.indice, b);
+            const r = baixa.indice === null ? await A.baixaTotalGestaoAction(b) : await A.baixaPessoaGestaoAction(baixa.indice, b);
             if (r.ok) {
               setBaixa(null);
               setMsg("Assinatura registrada.");
@@ -404,13 +432,13 @@ export function GestaoDocumento({ area, gestaoId, dados, podeEditar, abrirEditor
   );
 }
 
-function Editor({ area, gestaoId, versaoId, numero, somenteLeitura, aoFechar, aoSalvar }: { area: Area; gestaoId: string; versaoId: string; numero: number; somenteLeitura: boolean; aoFechar: () => void; aoSalvar: () => void }) {
+function Editor({ A, versaoId, numero, somenteLeitura, aoFechar, aoSalvar }: { A: AcoesDocumento; versaoId: string; numero: number; somenteLeitura: boolean; aoFechar: () => void; aoSalvar: () => void }) {
   const [paragrafos, setParagrafos] = useState<{ texto: string; fixo: boolean }[] | null>(null);
   const [erroCarga, setErroCarga] = useState("");
 
   useEffect(() => {
     let vivo = true;
-    void lerTextoGestaoAction(area, gestaoId, versaoId).then((r) => {
+    void A.lerTextoGestaoAction(versaoId).then((r) => {
       if (!vivo) return;
       if (r.ok) setParagrafos(r.paragrafos);
       else setErroCarga(r.erro);
@@ -418,7 +446,9 @@ function Editor({ area, gestaoId, versaoId, numero, somenteLeitura, aoFechar, ao
     return () => {
       vivo = false;
     };
-  }, [area, gestaoId, versaoId]);
+    // as ações não mudam de verdade entre renderizações; só a versão pede nova leitura
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [versaoId]);
 
   return (
     <EditorDocumento
@@ -429,7 +459,7 @@ function Editor({ area, gestaoId, versaoId, numero, somenteLeitura, aoFechar, ao
       erroCarga={erroCarga}
       aoFechar={aoFechar}
       salvar={async (itens) => {
-        const r = await salvarEdicaoGestaoAction(area, gestaoId, numero, itens);
+        const r = await A.salvarEdicaoGestaoAction(numero, itens);
         if (r.ok) aoSalvar();
         return r.ok ? { ok: true } : r;
       }}
@@ -441,7 +471,7 @@ function Editor({ area, gestaoId, versaoId, numero, somenteLeitura, aoFechar, ao
 function Envio({
   lista,
   mudar,
-  ficha,
+  modo,
   teste,
   configurado,
   ocupado,
@@ -451,7 +481,7 @@ function Envio({
 }: {
   lista: SignatarioGestaoForm[];
   mudar: (l: SignatarioGestaoForm[]) => void;
-  ficha: boolean;
+  modo: "ficha" | "gestao" | "associacao";
   teste: boolean;
   configurado: boolean;
   ocupado: boolean;
@@ -460,6 +490,7 @@ function Envio({
   enviar: () => Promise<void>;
 }) {
   const trocar = (i: number, p: Partial<SignatarioGestaoForm>) => mudar(lista.map((s, k) => (k === i ? { ...s, ...p } : s)));
+  const ficha = modo === "ficha";
   const incluir = (papel: string, role: string) => mudar([...lista, { nome: "", email: "", cpf: "", telefone: "", nascimento: "", papel, role, canal: "email" }]);
   return (
     <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-3" role="dialog" aria-modal="true">
@@ -467,7 +498,7 @@ function Envio({
         <div className="px-5 py-3 border-b border-gray-200">
           <h4 className="text-base font-bold text-gray-900">Enviar para assinatura</h4>
           <p className="text-[11px] text-gray-500">
-            {ficha ? "Na ficha de captação assinam só os proprietários." : "No contrato de gestão a JV sempre assina como contratada."} Confira os dados: o convite sai direto para cada pessoa.
+            {modo === "ficha" ? "Na ficha de captação assinam só os proprietários." : modo === "associacao" ? "No contrato de associação assinam o corretor e a JV, e o texto prevê duas testemunhas." : "No contrato de gestão a JV sempre assina como contratada."} Confira os dados: o convite sai direto para cada pessoa.
             {teste && " (Ambiente de testes da Clicksign.)"}
           </p>
         </div>
@@ -501,9 +532,11 @@ function Envio({
             </div>
           ))}
           <div className="flex gap-2 flex-wrap">
-            <button type="button" className={BTN_NEUTRO} onClick={() => incluir(ficha ? "Proprietário(a)" : "Contratante", "sign")}>
-              + {ficha ? "Proprietário" : "Contratante"}
-            </button>
+            {modo !== "associacao" && (
+              <button type="button" className={BTN_NEUTRO} onClick={() => incluir(ficha ? "Proprietário(a)" : "Contratante", "sign")}>
+                + {ficha ? "Proprietário" : "Contratante"}
+              </button>
+            )}
             {!ficha && (
               <button type="button" className={BTN_NEUTRO} onClick={() => incluir("Testemunha", "witness")}>
                 + Testemunha
@@ -528,7 +561,7 @@ function Envio({
   );
 }
 
-function ModalBaixa({ area, gestaoId, alvo, fechar, concluir }: { area: Area; gestaoId: string; alvo: BaixaAberta; fechar: () => void; concluir: (b: Baixa) => Promise<Resposta> }) {
+function ModalBaixa({ A, associacao, alvo, fechar, concluir }: { A: AcoesDocumento; associacao: boolean; alvo: BaixaAberta; fechar: () => void; concluir: (b: Baixa) => Promise<Resposta> }) {
   const [como, setComo] = useState<FormaFora>("gov");
   const [data, setData] = useState("");
   const [arquivo, setArquivo] = useState<File | null>(null);
@@ -540,7 +573,7 @@ function ModalBaixa({ area, gestaoId, alvo, fechar, concluir }: { area: Area; ge
     setErro("");
     setOcupado(true);
     try {
-      const preparo = await prepararAnexoAssinadoAction(area, gestaoId, arquivo.name);
+      const preparo = await A.prepararAnexoAssinadoAction(arquivo.name);
       if (!preparo.ok) return setErro(preparo.erro);
       const { error } = await supabaseBrowser().storage.from(BUCKET_DOCUMENTOS_PORTAL).uploadToSignedUrl(preparo.caminho, preparo.token, arquivo, { contentType: arquivo.type });
       if (error) return setErro(`Falha ao enviar o anexo: ${error.message}`);
@@ -559,7 +592,9 @@ function ModalBaixa({ area, gestaoId, alvo, fechar, concluir }: { area: Area; ge
         <h4 className="text-base font-bold text-gray-900">{alvo.indice === null ? "Já foi assinado" : `${alvo.nome} assinou fora`}</h4>
         <p className="text-xs text-gray-600">
           {alvo.indice === null
-            ? "Use quando todos já assinaram sem a Clicksign. O prazo passa a contar da data informada e o card vai para Gestão Ativa do Imóvel."
+            ? associacao
+              ? "Use quando todos já assinaram sem a Clicksign. O contrato fica registrado como assinado na data informada."
+              : "Use quando todos já assinaram sem a Clicksign. O prazo passa a contar da data informada e o card vai para Gestão Ativa do Imóvel."
             : "A pessoa sai do envio da Clicksign (se ainda não assinou) e fica registrada como assinada pela forma informada."}
         </p>
         <label className="text-xs text-gray-600">

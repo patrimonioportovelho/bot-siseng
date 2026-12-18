@@ -77,7 +77,7 @@ function formatCep(v: string): string {
   return d.length > 5 ? `${d.slice(0, 5)}-${d.slice(5)}` : d;
 }
 
-type ParceiroExistente = {
+export type ParceiroExistente = {
   id: string;
   nome: string;
   cpf: string | null;
@@ -282,8 +282,13 @@ export function ParceiroForm({
   action,
   isAdm,
   funcaoInicial,
-  origem
+  origem,
+  comecarEditando,
+  aoCancelar
 }: {
+  // Ficha aberta pelo detalhe em abas (que já tem o botão Editar): entra direto na edição.
+  comecarEditando?: boolean;
+  aoCancelar?: () => void;
   // Novo cadastro vindo do Recrutamento: função já escolhida (Recrutados) e
   // volta pra etiqueta do lead depois de salvar.
   funcaoInicial?: string;
@@ -341,7 +346,7 @@ export function ParceiroForm({
   // ainda). Cadastro existente abre em modo visualização — só entra em
   // edição clicando em "Editar" (mesmo padrão do AppSheet: side-by-side,
   // sem campo nenhum editável até isso acontecer).
-  const [modoEdicao, setModoEdicao] = useState(!p);
+  const [modoEdicao, setModoEdicao] = useState(!p || !!comecarEditando);
   const [statusFuncao, setStatusFuncao] = useState(p?.status_funcao ?? "Ativo");
   const [funcaoSel, setFuncaoSel] = useState(p?.funcao ?? funcaoInicial ?? "");
   const [estadoCivil, setEstadoCivil] = useState(p?.estado_civil ?? "");
@@ -883,7 +888,7 @@ export function ParceiroForm({
         {p && (
           <button
             type="button"
-            onClick={() => setModoEdicao(false)}
+            onClick={() => (aoCancelar ? aoCancelar() : setModoEdicao(false))}
             className="border border-gray-300 text-gray-700 rounded-lg px-5 py-2 text-sm font-semibold hover:bg-gray-50"
           >
             Cancelar

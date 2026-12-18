@@ -162,14 +162,16 @@ export async function linkDoCliente(ator: Ator, gestaoId: string): Promise<Resp<
 }
 
 export type GestaoDocTela = {
+  // "associacao" = contrato de associação do corretor (documento do parceiro, sem prazo nem agenda)
+  modo?: "associacao";
   titulo: string;
-  modelo: TipoDocGestao;
+  modelo: string;
   clicksign: { configurado: boolean; teste: boolean };
   status: string;
   versaoAtual: number;
   assinadoEm: string | null;
   assinadoObs: string | null;
-  prazoDias: number | null;
+  prazoDias?: number | null;
   vence: string | null;
   versoes: { id: string; numero: number; tipo: string; origem: string; por: string | null; em: string }[];
   // o que está diferente do padrão RE/MAX preenchido com o cadastro

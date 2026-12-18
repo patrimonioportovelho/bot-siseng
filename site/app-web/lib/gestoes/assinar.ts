@@ -1,5 +1,7 @@
-// Assinatura da ficha e do contrato de gestão: Clicksign, gov.br, certificado ou papel — inclusive misturado.
-// Na ficha só o(s) proprietário(s) assinam. No contrato de gestão a imobiliária (JV) sempre assina como contratada.
+// Assinatura da ficha, do contrato de gestão e do contrato de associação do corretor: Clicksign, gov.br, certificado ou
+// papel — inclusive misturado. Na ficha só o(s) proprietário(s) assinam. No contrato de gestão e no de associação a
+// imobiliária (JV) sempre assina.
+// Quem chama diz qual é o documento pelo id da gestão (ficha e contrato de gestão) ou pelo id do documento (associação).
 import { randomUUID } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import { baixarDocumentoGerado, baixarDocumentoPortal, criarUrlAssinadaDocumentoGerado, subirDocumentoGerado } from "@/lib/supabase-admin";
@@ -7,7 +9,7 @@ import { novoEvento, sha256, type Ator } from "@/lib/contratos/cadeia";
 import { ErroClicksign, clicksign, clicksignConfigurado } from "@/lib/clicksign/api";
 import { atributosDoSignatario, registrarCancelamento, sincronizar } from "@/lib/contratos/assinatura";
 import { incluirImobiliaria, problemasDoEnvio, QUALIFICACOES, type SignatarioForm } from "@/lib/contratos/signatarios";
-import { concluirAssinatura, diaDe, hojePortoVelho } from "@/lib/gestoes/conclusao";
+import { concluirDoDocumento, diaDe, hojePortoVelho } from "@/lib/gestoes/conclusao";
 import { FORMAS_FORA, type Baixa, type SignatarioGestao, type SignatarioGestaoForm } from "@/lib/gestoes/assinatura-tipos";
 
 type Resp<T = object> = ({ ok: true } & T) | { ok: false; erro: string };
@@ -54,8 +56,23 @@ export async function sugeridosDaGestao(gestaoId: string): Promise<SignatarioFor
   return rep ? incluirImobiliaria(lista, rep) : lista;
 }
 
-// A JV sempre assina o contrato de gestão, mesmo que a tela mande a lista sem ela.
+// quem assina o contrato de associação: o corretor (ou estagiário) e a JV
+export async function sugeridosDoParceiro(parceiroId: string): Promise<SignatarioForm[]> {
+  const p = await prisma.parceiros.findUnique({ where: { id: parceiroId }, select: { ...PESSOA, funcao: true } });
+  if (!p) return [];
+  const lista = [paraAssinar(p, p.funcao === "Corretor Estagiário" ? "Corretor(a) em formação" : "Corretor(a) associado(a)", "sign")];
+  const rep = await representante();
+  return rep ? incluirImobiliaria(lista, { ...rep, papel: "Imobiliária (JV Imobiliária)" }) : lista;
+}
+
+// A JV sempre assina o contrato de gestão e o de associação, mesmo que a tela mande a lista sem ela.
 async function comImobiliaria(modelo: string, lista: SignatarioGestaoForm[]): Promise<SignatarioGestaoForm[]> {
+  if (modelo === "contrato_associacao_corretor" || modelo === "contrato_associacao_corretor_estagiario") {
+    const rep = await representante();
+    if (!rep) return lista;
+    const igual = (x: SignatarioForm) => (!!rep.email && x.email.trim().toLowerCase() === rep.email.trim().toLowerCase()) || (!!rep.cpf && x.cpf.replace(/\D/g, "") === rep.cpf.replace(/\D/g, ""));
+    return lista.some(igual) ? lista : [...lista, { ...rep, papel: "Imobiliária (JV Imobiliária)" }];
+  }
   if (modelo !== "contrato_gestao") return lista;
   const rep = await representante();
   if (!rep) return lista;
@@ -63,11 +80,11 @@ async function comImobiliaria(modelo: string, lista: SignatarioGestaoForm[]): Pr
   return lista.some(igual) ? lista : [...lista, rep];
 }
 
-const documento = (gestaoId: string) => prisma.contratos_cv.findUnique({ where: { gestao_id: gestaoId } });
-const emAndamento = (contratoId: string) => prisma.contratos_cv_assinaturas.findFirst({ where: { contrato_id: contratoId, status: "enviado" }, orderBy: { criado_em: "desc" } });
+const documento = (ref: string) => prisma.contratos_cv.findFirst({ where: { OR: [{ gestao_id: ref }, { id: ref }] } });
+export const emAndamento = (contratoId: string) => prisma.contratos_cv_assinaturas.findFirst({ where: { contrato_id: contratoId, status: "enviado" }, orderBy: { criado_em: "desc" } });
 
-export async function enviarGestaoParaAssinatura(ator: Ator, gestaoId: string, entrada: SignatarioGestaoForm[]): Promise<Resp<{ aviso?: string }>> {
-  const c = await documento(gestaoId);
+export async function enviarGestaoParaAssinatura(ator: Ator, ref: string, entrada: SignatarioGestaoForm[]): Promise<Resp<{ aviso?: string }>> {
+  const c = await documento(ref);
   if (!c) return { ok: false, erro: "Documento não encontrado." };
   if (c.status !== "definitivo") return { ok: false, erro: "Gere o documento para assinatura antes de enviar." };
   const lista = (await comImobiliaria(c.modelo, entrada.slice(0, 30))).map((s) => ({
@@ -93,9 +110,15 @@ export async function enviarGestaoParaAssinatura(ator: Ator, gestaoId: string, e
   const reserva = await prisma.contratos_cv.updateMany({ where: { id: c.id, status: "definitivo" }, data: { status: "em_assinatura", updated_at: new Date() } });
   if (reserva.count !== 1) return { ok: false, erro: "Este documento já está sendo enviado." };
 
-  const g = await prisma.gestoes.findUnique({ where: { id: gestaoId }, select: { id_legado: true } });
-  const identificador = g?.id_legado ?? gestaoId.slice(0, 8).toUpperCase();
-  const nome = `${c.modelo === "ficha_captacao" ? "Ficha de captação" : "Contrato de gestão"} ${identificador}`;
+  let nome: string;
+  if (c.parceiro_id) {
+    const p = await prisma.parceiros.findUnique({ where: { id: c.parceiro_id }, select: { nome: true } });
+    nome = `${c.modelo === "contrato_associacao_corretor_estagiario" ? "Contrato de associação (estagiário)" : "Contrato de associação"} ${p?.nome ?? c.parceiro_id.slice(0, 8).toUpperCase()}`;
+  } else {
+    const g = await prisma.gestoes.findUnique({ where: { id: c.gestao_id ?? "" }, select: { id_legado: true } });
+    const identificador = g?.id_legado ?? ref.slice(0, 8).toUpperCase();
+    nome = `${c.modelo === "ficha_captacao" ? "Ficha de captação" : "Contrato de gestão"} ${identificador}`;
+  }
   let envelope: string | null = null;
   let documentoId: string | null = null;
   const feitos: SignatarioGestao[] = [];
@@ -165,27 +188,27 @@ export async function baixaTotal(ator: Ator, contratoId: string, b: Baixa): Prom
   const problema = problemaDaBaixa(b);
   if (problema) return { ok: false, erro: problema };
   const c = await prisma.contratos_cv.findUnique({ where: { id: contratoId } });
-  if (!c?.gestao_id) return { ok: false, erro: "Documento não encontrado." };
+  if (!c || (!c.gestao_id && !c.parceiro_id)) return { ok: false, erro: "Documento não encontrado." };
   if (c.status === "em_assinatura") return { ok: false, erro: "Há um envio em andamento: dê a baixa de cada pessoa na lista, ou cancele o envio." };
   if (c.status === "assinado") return { ok: false, erro: "Este documento já está assinado." };
   const guardado = await guardarComprovante(c.id, b.caminho);
   if (!guardado) return { ok: false, erro: "Não consegui ler o anexo. Envie o documento assinado em PDF, JPG ou PNG." };
-  const gestaoId = c.gestao_id;
-  const signatarios: SignatarioGestao[] = (await sugeridosDaGestao(gestaoId)).map((s) => ({ ...s, fora: true, como: b.como, assinado_em: b.data, comprovante: guardado.caminho, baixa_por: ator.nome, recusou: null }));
+  const sugeridos = c.gestao_id ? await sugeridosDaGestao(c.gestao_id) : await sugeridosDoParceiro(c.parceiro_id!);
+  const signatarios: SignatarioGestao[] = sugeridos.map((s) => ({ ...s, fora: true, como: b.como, assinado_em: b.data, comprovante: guardado.caminho, baixa_por: ator.nome, recusou: null }));
   await prisma.$transaction(async (tx) => {
     await tx.contratos_cv_assinaturas.create({
       data: { contrato_id: c.id, versao_numero: c.versao_atual, status: "assinado", signatarios: signatarios as object[], finalizado_em: new Date(), pdf_assinado_caminho: guardado.caminho, pdf_assinado_sha256: guardado.sha, criado_por: ator.parceiroId, criado_por_nome: ator.nome }
     });
-    await concluirAssinatura(tx, { contratoId: c.id, gestaoId, data: b.data, obs: FORMAS_FORA[b.como], ator, tipo: "assinado_manual", detalhe: { como: FORMAS_FORA[b.como], anexo_sha256: guardado.sha } });
+    await concluirDoDocumento(tx, { contratoId: c.id, data: b.data, obs: FORMAS_FORA[b.como], ator, tipo: "assinado_manual", detalhe: { como: FORMAS_FORA[b.como], anexo_sha256: guardado.sha } });
   });
   return { ok: true };
 }
 
 // Baixa de uma pessoa do envio em andamento. Se ela estava na Clicksign, é retirada de lá (só enquanto não assinou).
-export async function baixaDaPessoa(ator: Ator, gestaoId: string, indice: number, b: Baixa): Promise<Resp> {
+export async function baixaDaPessoa(ator: Ator, ref: string, indice: number, b: Baixa): Promise<Resp> {
   const problema = problemaDaBaixa(b);
   if (problema) return { ok: false, erro: problema };
-  const c = await documento(gestaoId);
+  const c = await documento(ref);
   const a = c?.status === "em_assinatura" ? await emAndamento(c.id) : null;
   const pessoa = (a?.signatarios as unknown as SignatarioGestao[] | undefined)?.[indice];
   if (!c || !a || !pessoa) return { ok: false, erro: "Não há envio em andamento. Atualize a página." };
@@ -211,12 +234,12 @@ export async function baixaDaPessoa(ator: Ator, gestaoId: string, indice: number
     await tx.contratos_cv_assinaturas.update({ where: { id: a.id }, data: { signatarios: lista as object[], updated_at: new Date() } });
     await novoEvento(tx, c.id, ator, "baixa_manual", { signatario: s.nome, papel: s.papel, como: FORMAS_FORA[b.como], data: b.data, anexo_sha256: guardado.sha });
   });
-  await fecharSeCompleto(ator, c.id, gestaoId);
+  await fecharSeCompleto(ator, c.id);
   return { ok: true };
 }
 
 // Depois de uma baixa: encerra o que sobrou na Clicksign e conclui se não falta ninguém.
-async function fecharSeCompleto(ator: Ator, contratoId: string, gestaoId: string) {
+async function fecharSeCompleto(ator: Ator, contratoId: string) {
   let a = await emAndamento(contratoId);
   if (!a) return;
   const naClicksign = (a.signatarios as unknown as SignatarioGestao[]).filter((s) => s.signer_id);
@@ -240,12 +263,12 @@ async function fecharSeCompleto(ator: Ator, contratoId: string, gestaoId: string
   await prisma.$transaction(async (tx) => {
     const r = await tx.contratos_cv_assinaturas.updateMany({ where: { id, status: "enviado" }, data: { status: "assinado", aviso: null, finalizado_em: new Date(), updated_at: new Date() } });
     if (r.count !== 1) return;
-    await concluirAssinatura(tx, { contratoId, gestaoId, data, obs: "Assinaturas conferidas pela baixa manual", ator, tipo: "assinaturas_completas", detalhe: { versao: versao_numero } });
+    await concluirDoDocumento(tx, { contratoId, data, obs: "Assinaturas conferidas pela baixa manual", ator, tipo: "assinaturas_completas", detalhe: { versao: versao_numero } });
   });
 }
 
-export async function cancelarEnvioGestao(ator: Ator, gestaoId: string): Promise<Resp> {
-  const c = await documento(gestaoId);
+export async function cancelarEnvioGestao(ator: Ator, ref: string): Promise<Resp> {
+  const c = await documento(ref);
   const a = c ? await emAndamento(c.id) : null;
   if (!c || !a) return { ok: false, erro: "Não há envio em andamento." };
   if (a.envelope_id && a.documento_id && !a.pdf_assinado_caminho) {
@@ -260,8 +283,8 @@ export async function cancelarEnvioGestao(ator: Ator, gestaoId: string): Promise
   return { ok: true };
 }
 
-export async function reenviarConvitesGestao(ator: Ator, gestaoId: string): Promise<Resp> {
-  const c = await documento(gestaoId);
+export async function reenviarConvitesGestao(ator: Ator, ref: string): Promise<Resp> {
+  const c = await documento(ref);
   const a = c ? await emAndamento(c.id) : null;
   if (!c || !a?.envelope_id) return { ok: false, erro: "Não há envio pela Clicksign em andamento." };
   try {
@@ -275,8 +298,8 @@ export async function reenviarConvitesGestao(ator: Ator, gestaoId: string): Prom
 }
 
 // indice null = o documento assinado (PDF da Clicksign ou o anexo da baixa total); número = o anexo daquela pessoa
-export async function abrirAssinadoGestao(ator: Ator, gestaoId: string, indice: number | null): Promise<Resp<{ url: string }>> {
-  const c = await documento(gestaoId);
+export async function abrirAssinadoGestao(ator: Ator, ref: string, indice: number | null): Promise<Resp<{ url: string }>> {
+  const c = await documento(ref);
   const a = c ? await prisma.contratos_cv_assinaturas.findFirst({ where: { contrato_id: c.id, status: { in: ["enviado", "assinado"] } }, orderBy: { criado_em: "desc" } }) : null;
   const caminho = indice === null ? a?.pdf_assinado_caminho : (a?.signatarios as unknown as SignatarioGestao[] | undefined)?.[indice]?.comprovante;
   const url = caminho ? await criarUrlAssinadaDocumentoGerado(caminho, 600) : null;

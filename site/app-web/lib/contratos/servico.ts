@@ -15,7 +15,7 @@ import { clausulasMudadas, itensMudados, semNumero } from "@/lib/contratos/bloco
 import { clicksignConfigurado, clicksignDeTeste } from "@/lib/clicksign/api";
 import { criarLinkContrato } from "@/lib/contratos/links";
 import { incluirImobiliaria, type Signatario, type SignatarioForm } from "@/lib/contratos/signatarios";
-import { REPRESENTANTE_DA_IMOBILIARIA } from "@/lib/contratos/jv";
+import { NOME_DA_IMOBILIARIA, REPRESENTANTE_DA_IMOBILIARIA } from "@/lib/contratos/jv";
 
 // Fluxo controlado dos contratos (compra e venda e locação sem administração) no administrativo. Toda operação que muda algo exige o PIN de quem
 // age e entra na linha do tempo encadeada. Quem pode agir é decidido nas ações (acesso de edição em Compra e Venda).
@@ -273,7 +273,7 @@ async function assinaturaDaTela(contratoId: string, partes: Awaited<ReturnType<t
   return {
     configurado: clicksignConfigurado(),
     teste: clicksignDeTeste(),
-    sugeridos: rep ? incluirImobiliaria(daTransacao, paraAssinar(rep, rep.data_nascimento, "JV Imobiliária", "intervening")) : daTransacao,
+    sugeridos: rep ? incluirImobiliaria(daTransacao, paraAssinar({ ...rep, nome: NOME_DA_IMOBILIARIA }, rep.data_nascimento, "JV Imobiliária", "intermediary")) : daTransacao,
     pendente: [],
     envio: a
       ? { status: a.status, versao: a.versao_numero, em: a.criado_em.toISOString(), por: a.criado_por_nome, aviso: a.aviso, temPdf: !!a.pdf_assinado_caminho, signatarios: a.signatarios as unknown as Signatario[] }

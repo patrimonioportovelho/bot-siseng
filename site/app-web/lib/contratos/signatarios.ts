@@ -6,6 +6,7 @@ export const QUALIFICACOES = [
   { id: "witness", rotulo: "Testemunha" },
   { id: "broker", rotulo: "Corretor(a)" },
   { id: "intervening", rotulo: "Interveniente" },
+  { id: "intermediary", rotulo: "Intermediário(a)" },
   { id: "sign", rotulo: "Assinar" }
 ] as const;
 

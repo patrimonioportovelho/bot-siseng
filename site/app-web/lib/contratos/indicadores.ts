@@ -20,7 +20,7 @@ export type Contagem = { rotulo: string; vezes: number };
 export type Tempo = { rotulo: string; media: number | null; assinaram: number; pendentes: number };
 
 const PARTES: Record<string, string> = { seller: "Vendedor", buyer: "Comprador" };
-const GRUPOS: Record<string, string> = { ...PARTES, broker: "Corretor / imobiliária", intervening: "Corretor / imobiliária", witness: "Testemunha" };
+const GRUPOS: Record<string, string> = { ...PARTES, broker: "Corretor / imobiliária", intervening: "Corretor / imobiliária", intermediary: "Corretor / imobiliária", witness: "Testemunha" };
 const SEXOS = ["Mulher", "Homem", "Sem informação"];
 
 const media = (v: number[]) => (v.length ? v.reduce((a, b) => a + b, 0) / v.length : null);

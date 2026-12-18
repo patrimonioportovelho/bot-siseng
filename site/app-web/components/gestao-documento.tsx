@@ -526,7 +526,7 @@ function Envio({
                     value={representantes.find((r) => r.cpf === s.cpf)?.cpf ?? ""}
                     onChange={(e) => {
                       const r = representantes.find((x) => x.cpf === e.target.value);
-                      if (r) trocar(i, { nome: r.nome, email: r.email, cpf: r.cpf, telefone: r.telefone, nascimento: r.nascimento, canal: r.canal, fora: false });
+                      if (r) trocar(i, { email: r.email, cpf: r.cpf, telefone: r.telefone, nascimento: r.nascimento, canal: r.canal, fora: false });
                     }}
                   >
                     <option value="" disabled>

@@ -11,7 +11,7 @@ import { atributosDoSignatario, registrarCancelamento, sincronizar } from "@/lib
 import { incluirImobiliaria, problemasDoEnvio, QUALIFICACOES, type SignatarioForm } from "@/lib/contratos/signatarios";
 import { concluirDoDocumento, diaDe, hojePortoVelho } from "@/lib/gestoes/conclusao";
 import { FORMAS_FORA, type Baixa, type SignatarioGestao, type SignatarioGestaoForm } from "@/lib/gestoes/assinatura-tipos";
-import { REPRESENTANTE_DA_IMOBILIARIA } from "@/lib/contratos/jv";
+import { NOME_DA_IMOBILIARIA, REPRESENTANTE_DA_IMOBILIARIA } from "@/lib/contratos/jv";
 
 type Resp<T = object> = ({ ok: true } & T) | { ok: false; erro: string };
 const falha = (e: unknown) => (e instanceof ErroClicksign ? e.message : "Não foi possível concluir agora. Tente de novo.");
@@ -32,7 +32,7 @@ const paraAssinar = (p: Pessoa, papel: string, role: string): SignatarioForm => 
 
 async function representante(): Promise<SignatarioForm | null> {
   const rep = await prisma.parceiros.findUnique({ where: { id: REPRESENTANTE_DA_IMOBILIARIA }, select: PESSOA });
-  return rep ? paraAssinar(rep, "Contratada (JV Imobiliária)", "intervening") : null;
+  return rep ? paraAssinar({ ...rep, nome: NOME_DA_IMOBILIARIA }, "Contratada (JV Imobiliária)", "intermediary") : null;
 }
 
 // quem pode assinar pela JV: a pessoa que vem de padrão e as demais da equipe com e-mail e CPF cadastrados
@@ -42,7 +42,7 @@ export async function candidatosParaJV(): Promise<SignatarioForm[]> {
     orderBy: { nome: "asc" },
     select: PESSOA
   });
-  return lista.map((p) => paraAssinar(p, "", "intervening"));
+  return lista.map((p) => paraAssinar(p, "", "intermediary"));
 }
 
 export async function sugeridosDaGestao(gestaoId: string): Promise<SignatarioForm[]> {

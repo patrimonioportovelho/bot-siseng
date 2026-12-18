@@ -11,12 +11,11 @@ import { atributosDoSignatario, registrarCancelamento, sincronizar } from "@/lib
 import { incluirImobiliaria, problemasDoEnvio, QUALIFICACOES, type SignatarioForm } from "@/lib/contratos/signatarios";
 import { concluirDoDocumento, diaDe, hojePortoVelho } from "@/lib/gestoes/conclusao";
 import { FORMAS_FORA, type Baixa, type SignatarioGestao, type SignatarioGestaoForm } from "@/lib/gestoes/assinatura-tipos";
+import { REPRESENTANTE_DA_IMOBILIARIA } from "@/lib/contratos/jv";
 
 type Resp<T = object> = ({ ok: true } & T) | { ok: false; erro: string };
 const falha = (e: unknown) => (e instanceof ErroClicksign ? e.message : "Não foi possível concluir agora. Tente de novo.");
 
-// quem assina pela JV - Imobiliária (o mesmo da compra e venda)
-const REPRESENTANTE_DA_IMOBILIARIA = "7175dde2-a394-5bbb-971d-a0d5300acc35";
 const PESSOA = { nome: true, telefone: true, email: true, cpf: true, data_nascimento: true } as const;
 type Pessoa = { nome: string; telefone: string | null; email: string | null; cpf: string | null; data_nascimento: Date | null };
 

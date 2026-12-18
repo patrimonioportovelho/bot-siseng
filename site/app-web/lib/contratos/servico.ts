@@ -15,6 +15,7 @@ import { clausulasMudadas, itensMudados, semNumero } from "@/lib/contratos/bloco
 import { clicksignConfigurado, clicksignDeTeste } from "@/lib/clicksign/api";
 import { criarLinkContrato } from "@/lib/contratos/links";
 import { incluirImobiliaria, type Signatario, type SignatarioForm } from "@/lib/contratos/signatarios";
+import { REPRESENTANTE_DA_IMOBILIARIA } from "@/lib/contratos/jv";
 
 // Fluxo controlado dos contratos (compra e venda e locação sem administração) no administrativo. Toda operação que muda algo exige o PIN de quem
 // age e entra na linha do tempo encadeada. Quem pode agir é decidido nas ações (acesso de edição em Compra e Venda).
@@ -254,8 +255,6 @@ export async function cadastroPendente(c: { id: string; modelo: string; transaca
   return conferido === sha256(jsonCanonico(atual)) ? [] : mudancas.map((x) => x.campo);
 }
 
-// quem assina pela JV - Imobiliária (a linha dela está no modelo do contrato); os dados vêm do cadastro de parceiro
-const REPRESENTANTE_DA_IMOBILIARIA = "7175dde2-a394-5bbb-971d-a0d5300acc35";
 
 async function assinaturaDaTela(contratoId: string, partes: Awaited<ReturnType<typeof participantes>>, m: (typeof MODELOS_CONTRATO)[ModeloContrato]): Promise<AssinaturaTela> {
   const a = await prisma.contratos_cv_assinaturas.findFirst({ where: { contrato_id: contratoId, status: { in: ["enviado", "assinado", "cancelado"] } }, orderBy: { criado_em: "desc" } });

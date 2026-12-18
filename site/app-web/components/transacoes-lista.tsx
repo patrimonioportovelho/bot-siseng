@@ -14,6 +14,7 @@ import {
   type Tone
 } from "@/lib/format";
 import { ehNovo, SELO_NOVO_CLASSES, LINHA_NOVA_CLASSES } from "@/lib/novo";
+import { vendasComDistratoPendente } from "@/lib/transacoes/distrato";
 import { buscarResumoHonorarios } from "@/lib/financeiro/honorario-lancado";
 import { SeloHonorario } from "@/components/selo-honorario";
 import { buscaDeTransacoes, corretoresComTransacao, ehId, transacoesDoCorretor } from "@/lib/busca/transacoes";
@@ -105,6 +106,9 @@ export async function TransacoesLista({ tipo, q, corretor, novoHref }: { tipo: "
   // Situação do honorário no Financeiro (Não lançado / Pendente / Parcial /
   // Pago) — uma consulta só pra lista inteira.
   const resumoHonorarioPorTransacao = await buscarResumoHonorarios(transacoes);
+
+  // Vendas com pedido de distrato do corretor aguardando decisão: sobem no grupo e ganham a etiqueta vermelha.
+  const comDistrato = somenteLocacao ? new Set<string>() : await vendasComDistratoPendente(transacoes.map((t) => t.id));
 
   const porLoja = new Map<string, typeof transacoes>();
   for (const t of transacoes) {
@@ -206,7 +210,7 @@ export async function TransacoesLista({ tipo, q, corretor, novoHref }: { tipo: "
             </div>
 
             {statusOrdenados.map((status) => {
-              const doStatus = porStatus.get(status)!;
+              const doStatus = [...porStatus.get(status)!].sort((a, b) => Number(comDistrato.has(b.id)) - Number(comDistrato.has(a.id)));
               const tone = statusTone(status === "Sem status" ? null : status);
               // Bolinha de acompanhamento de boleto — pedido do usuário, só
               // faz sentido pro status "Imóvel em Locação" (é o único que
@@ -252,10 +256,13 @@ export async function TransacoesLista({ tipo, q, corretor, novoHref }: { tipo: "
                       // Vencido/alerta tem prioridade sobre o selo "Novo" — se
                       // já entrou na janela de renovar/cancelar, isso importa
                       // mais que ter sido cadastrado há pouco tempo.
-                      const nova = !situacao && ehNovo(t.created_at);
+                      const distrato = comDistrato.has(t.id);
+                      const nova = !situacao && !distrato && ehNovo(t.created_at);
 
                       const corLinha =
-                        situacao === "vencido"
+                        distrato
+                          ? "bg-red-50 border border-red-200 hover:bg-red-100"
+                          : situacao === "vencido"
                           ? "bg-red-50 border border-red-200 hover:bg-red-100"
                           : situacao === "alerta"
                           ? "bg-amber-50 border border-amber-200 hover:bg-amber-100"
@@ -274,6 +281,7 @@ export async function TransacoesLista({ tipo, q, corretor, novoHref }: { tipo: "
                           <span
                             className={`text-xs truncate flex items-center gap-1.5 ${situacao === "vencido" ? "text-red-700" : "text-gray-500"}`}
                           >
+                            {distrato && <span className="text-[10px] font-bold uppercase text-white bg-red-600 rounded-full px-1.5 py-0.5 shrink-0">Distrato</span>}
                             {nova && <span className={SELO_NOVO_CLASSES}>Novo</span>}
                             {t.id_legado ?? t.id}
                           </span>

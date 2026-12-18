@@ -4,7 +4,9 @@ import { PortalHeader } from "@/components/portal-header";
 import { PortalRascunhoAviso } from "@/components/portal-rascunho-aviso";
 import { prisma } from "@/lib/prisma";
 import { formatMoeda, formatDataCalendario, statusTone, STATUS_TRANSACAO_TODOS, type Tone } from "@/lib/format";
-import { andamentoTone } from "@/lib/transacoes/opcoes";
+import { andamentoTone, STATUS_COMPRA_VENDA_CANCELAMENTO } from "@/lib/transacoes/opcoes";
+import { ultimosPedidosPorVenda } from "@/lib/transacoes/distrato";
+import { PortalDistrato } from "@/components/portal-distrato";
 
 export const dynamic = "force-dynamic";
 
@@ -86,6 +88,9 @@ export default async function PortalCompraVendaPage({
     }
   });
 
+  // Pedido de distrato mais recente de cada negócio (aberto, recusado ou aceito) para o corretor acompanhar.
+  const pedidos = await ultimosPedidosPorVenda(transacoes.map((t) => t.id));
+
   const porStatus = new Map<string, typeof transacoes>();
   for (const t of transacoes) {
     const s = t.status ?? "Sem status";
@@ -121,7 +126,7 @@ export default async function PortalCompraVendaPage({
         </div>
         <p className="text-xs text-gray-500 mb-4">
           Todos os seus negócios de compra e venda, do início até fechar (ou cancelar) — depois de cadastrado só dá
-          pra acompanhar aqui, quem altera é o administrativo.
+          pra acompanhar aqui, quem altera é o administrativo. Se o negócio for desfeito, use &quot;Solicitar distrato&quot; no cartão dele.
         </p>
 
         <div className="mb-4">
@@ -193,6 +198,28 @@ export default async function PortalCompraVendaPage({
                           <> · Interess.: {t.clientes_transacoes_cliente_contraparte_idToclientes.nome}</>
                         )}
                       </div>
+                      {(() => {
+                        const pedido = pedidos.get(t.id) ?? null;
+                        const encerrada = !!t.status && STATUS_COMPRA_VENDA_CANCELAMENTO.includes(t.status);
+                        if (encerrada && !pedido) return null;
+                        return (
+                          <PortalDistrato
+                            transacaoId={t.id}
+                            podePedir={!encerrada && pedido?.status !== "pendente"}
+                            pedido={
+                              pedido
+                                ? {
+                                    status: pedido.status as "pendente" | "aceito" | "recusado" | "cancelado",
+                                    condicoes: pedido.condicoes,
+                                    solicitadoEm: pedido.solicitadoEm.toISOString(),
+                                    decididoEm: pedido.decididoEm ? pedido.decididoEm.toISOString() : null,
+                                    resposta: pedido.resposta
+                                  }
+                                : null
+                            }
+                          />
+                        );
+                      })()}
                     </div>
                   ))}
                 </div>

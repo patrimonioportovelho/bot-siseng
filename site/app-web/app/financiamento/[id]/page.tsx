@@ -8,6 +8,7 @@ import { AndamentoForm } from "@/components/andamento-form";
 import { LancamentosLista } from "@/components/lancamentos-lista";
 import { formatDataCalendario } from "@/lib/format";
 import { criarUrlAssinadaImagemConsulta } from "@/lib/supabase-admin";
+import { distratosDaAvaliacao } from "@/lib/transacoes/distrato";
 import {
   atualizarAvaliacaoAction,
   criarAndamentoAction,
@@ -49,6 +50,9 @@ export default async function AvaliacaoDetalhePage({
   });
 
   if (!avaliacao || avaliacao.excluido) notFound();
+
+  // Vendas ligadas a este processo com pedido de distrato aberto ou aceito
+  const distratos = await distratosDaAvaliacao(avaliacao.id);
 
   // URL assinada da imagem da consulta (bucket privado) — recalculada do
   // zero a cada carregamento da tela, mesmo padrão de resolverUrlDocumentoGerado.
@@ -127,6 +131,21 @@ export default async function AvaliacaoDetalhePage({
           Salvo com sucesso.
         </div>
       )}
+
+      {distratos.map((d) => (
+        <div key={`${d.transacaoId}-${d.status}-${d.solicitadoEm.toISOString()}`} className="bg-red-50 border border-red-300 text-red-700 text-xs rounded-lg px-3 py-2 mb-4">
+          <span className="font-bold uppercase text-[10px] text-white bg-red-600 rounded-full px-2 py-0.5 mr-2">Distrato</span>
+          <span className="font-semibold">
+            {d.status === "pendente"
+              ? `Distrato solicitado na venda ${d.codigo ?? ""} — aguardando decisão do administrativo.`
+              : `Distrato aceito na venda ${d.codigo ?? ""} — o negócio foi desfeito; revise este processo.`}
+          </span>{" "}
+          <Link href={`/transacoes/${d.transacaoId}`} className="underline font-semibold whitespace-nowrap">
+            Ver a venda
+          </Link>
+          <div className="text-gray-700 mt-1 whitespace-pre-wrap">Condições: {d.condicoes}</div>
+        </div>
+      ))}
 
       <div className="flex items-center gap-2 mb-1">
         <div className="text-sm font-bold text-gray-800">{avaliacao.clientes?.nome ?? "Cliente sem cadastro"}</div>

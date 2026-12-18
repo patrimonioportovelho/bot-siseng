@@ -2574,3 +2574,22 @@ model contratos_cv_assinaturas {
   @@index([contrato_id, criado_em(sort: Desc)], map: "idx_contratos_cv_assinaturas_contrato")
   @@index([documento_id], map: "idx_contratos_cv_assinaturas_documento")
 }
+
+/// Pedido de distrato de compra e venda feito pelo corretor no portal e decidido pelo administrativo.
+/// status_anterior/andamento_anterior guardam como a venda estava, para voltar se o pedido for recusado.
+model transacoes_distratos {
+  id                 String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  transacao_id       String    @db.Uuid
+  solicitado_por     String    @db.Uuid
+  condicoes          String
+  status             String    @default("pendente")
+  status_anterior    String?
+  andamento_anterior String?
+  solicitado_em      DateTime  @default(now()) @db.Timestamptz(6)
+  decidido_por       String?   @db.Uuid
+  decidido_em        DateTime? @db.Timestamptz(6)
+  resposta           String?
+
+  @@index([transacao_id])
+  @@index([status])
+}

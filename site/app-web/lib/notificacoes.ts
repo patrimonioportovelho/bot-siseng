@@ -5,6 +5,7 @@ import { STATUS_AVALIACAO_ATIVOS } from "@/lib/financiamento/opcoes";
 import { slaDaOrdem, labelColuna as labelColunaMarketing, COLUNAS_ENCERRADAS, prazoVencido } from "@/lib/marketing/opcoes";
 import { proximaOcorrencia } from "@/lib/eventos/ocorrencias";
 import { podeVerEvento } from "@/lib/eventos/opcoes";
+import { avisosDeDistratoParaAdm, avisosDeDistratoParaCorretor } from "@/lib/transacoes/distrato";
 
 // Sino de notificações do administrativo (Topbar) — pedido do usuário em
 // 08/08/2026. Junta tudo que precisa de atenção em um lugar só, sem
@@ -347,6 +348,9 @@ export async function obterNotificacoes(isAdm: boolean, parceiroId: string | nul
     }
   }
 
+  // Pedidos de distrato do corretor (e o financiamento ligado à venda). Uma falha aqui nunca derruba o sino.
+  itens.push(...(await avisosDeDistratoParaAdm().catch(() => [])));
+
   const href = (id: string) => `/clientes/${id}/etiqueta`;
   const doCrm = await Promise.all([atividadesDeClientes(parceiroId, href), verClientes ? lembretesDeClientes({ autorId: parceiroId }, href) : []]);
   itens.push(...doCrm.flat());
@@ -402,6 +406,8 @@ export async function obterNotificacoesPortal(funcaoDoParceiro: string | null, p
   const href = (id: string) => `/portal/clientes/${id}`;
   const doCrm = await Promise.all([atividadesDeClientes(parceiroId, href), parceiroId ? lembretesDeClientes({ parceiroId, autorId: parceiroId }, href) : []]);
   itens.push(...doCrm.flat());
+  // resposta do administrativo aos pedidos de distrato dele
+  itens.push(...(await avisosDeDistratoParaCorretor(parceiroId).catch(() => [])));
 
   const dispensados = await buscarIdsDispensados(parceiroId);
   const itensVisiveis = dispensados.size > 0 ? itens.filter((i) => !dispensados.has(i.id)) : itens;

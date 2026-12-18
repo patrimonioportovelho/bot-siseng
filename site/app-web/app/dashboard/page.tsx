@@ -28,6 +28,7 @@ import { SeloHonorario } from "@/components/selo-honorario";
 import { COLUNAS_KANBAN as COLUNAS_MARKETING, labelColuna as labelColunaMarketing, colunaDaOrdem, slaDaOrdem } from "@/lib/marketing/opcoes";
 import { STATUS_PRODUCAO, statusDaProducao } from "@/lib/marketing/producao";
 import { getAdminSession } from "@/lib/auth";
+import { vendasComDistratoPendente } from "@/lib/transacoes/distrato";
 import { ultimoResetSessaoMs } from "@/lib/session";
 import {
   lojasSelecionadas,
@@ -63,6 +64,12 @@ export default async function DashboardPage({
   // cadastros não têm loja nem transação vinculada — confirmado com o
   // usuário que o corretor costuma atuar numa loja só.
   const lojasFiltro = await lojasSelecionadas();
+
+  // Pedidos de distrato dos corretores aguardando decisão (respeitando o filtro de loja).
+  const idsComDistrato = [...(await vendasComDistratoPendente())];
+  const distratosPendentes = idsComDistrato.length
+    ? await prisma.transacoes.count({ where: { id: { in: idsComDistrato }, excluido: false, ...whereLojaFiltroObrigatorio(lojasFiltro) } })
+    : 0;
 
   const hoje = hojePortoVelho();
   const em90Dias = new Date(hoje);
@@ -1008,8 +1015,16 @@ export default async function DashboardPage({
         </div>
       )}
 
-      {(locacoesVencidas > 0 || solicitacoesPendentes > 0) && (
+      {(locacoesVencidas > 0 || solicitacoesPendentes > 0 || distratosPendentes > 0) && (
         <div className="flex flex-col gap-2 mb-4">
+          {distratosPendentes > 0 && (
+            <Link
+              href="/transacoes/venda"
+              className="text-xs bg-red-50 border border-red-300 text-red-700 rounded-lg px-3 py-2 font-semibold hover:bg-red-100 transition-colors"
+            >
+              {distratosPendentes} pedido{distratosPendentes > 1 ? "s" : ""} de distrato de compra e venda aguardando decisão. Ver em Compra e Venda →
+            </Link>
+          )}
           {locacoesVencidas > 0 && (
             <Link
               href="/transacoes/locacao"
@@ -1035,7 +1050,7 @@ export default async function DashboardPage({
         <KpiCard label="Imóveis cadastrados" value={String(totalImoveis)} />
         <KpiCard label="Transações em andamento" value={String(transacoesAbertas)} />
         <KpiCard label="Contratos a vencer (90 dias)" value={String(contratosAVencer)} />
-        <KpiCard label="Solicitações pendentes" value={String(solicitacoesPendentes)} />
+        <KpiCard label="Solicitações pendentes" value={String(solicitacoesPendentes + distratosPendentes)} />
       </div>
 
       {/* Filtro de período — governa as Transações abaixo (por Data de

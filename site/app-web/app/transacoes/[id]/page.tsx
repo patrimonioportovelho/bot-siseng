@@ -15,6 +15,8 @@ import { acessosDaSessao, nivelEmModulos } from "@/lib/acessos";
 import { formatDataCalendario, formatMoeda, formatPercentual, formatValorEditavel, statusCancelado } from "@/lib/format";
 import { categoriaHonorarioDoTipo, resumoHonorario } from "@/lib/financeiro/honorario-lancado";
 import { SeloHonorario } from "@/components/selo-honorario";
+import { DistratoPedido } from "@/components/distrato-pedido";
+import { pedidosDaVenda, financiamentosLigados } from "@/lib/transacoes/distrato";
 import { atualizarTransacaoAction, apagarTransacaoAction, gerarBoletosAction, alternarBoletoEmitidoAction } from "../actions";
 
 export const dynamic = "force-dynamic";
@@ -121,6 +123,10 @@ export default async function TransacaoDetalhePage({
   });
 
   const historico = await historicoDaTransacao(id, movimentacoesDaTransacao.map((m) => m.id));
+
+  // Pedido de distrato do corretor (só compra e venda) e o financiamento ligado ao imóvel, que precisa saber.
+  const pedidosDistrato = transacao.tipo === "Compra e Venda" ? await pedidosDaVenda(id) : [];
+  const financiamentosDoDistrato = pedidosDistrato.some((p) => p.status === "pendente") ? await financiamentosLigados(transacao) : [];
 
   // Honorário no Financeiro: Recebimentos da categoria do honorário deste
   // contrato (ver lib/financeiro/honorario-lancado.ts) — sem consulta extra.
@@ -290,6 +296,22 @@ export default async function TransacaoDetalhePage({
           Movimentação gerada com sucesso — veja no Financeiro.
         </div>
       )}
+
+      <DistratoPedido
+        transacaoId={transacao.id}
+        pedidos={pedidosDistrato.map((p) => ({
+          id: p.id,
+          status: p.status,
+          condicoes: p.condicoes,
+          solicitadoEm: p.solicitadoEm.toISOString(),
+          solicitadoPor: p.solicitadoPor,
+          decididoEm: p.decididoEm ? p.decididoEm.toISOString() : null,
+          decididoPor: p.decididoPor,
+          resposta: p.resposta
+        }))}
+        financiamentos={financiamentosDoDistrato}
+        podeDecidir={!!session && nivelEmModulos(acessosDaSessao(session), ["compra_venda"]) === "editar"}
+      />
 
       {resumoHon.situacao === "nao_lancado" && (
         <div className="bg-red-50 border border-red-200 text-red-700 text-xs rounded-lg px-3 py-2 mb-4">

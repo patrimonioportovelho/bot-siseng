@@ -9,6 +9,7 @@ import { registrarEJogarErro } from "@/lib/erros";
 import { sincronizarProprietariosExtra, sincronizarVinculosConjuge } from "@/lib/imoveis/proprietarios-extra";
 import { STATUS_COMPRA_VENDA_CANCELAMENTO, ANDAMENTO_COMPRA_VENDA_PADRAO } from "@/lib/transacoes/opcoes";
 import { mensagemDeErro as mensagemDe } from "@/lib/forms/resultado";
+import { darPorAtendidoSeCancelada } from "@/lib/transacoes/distrato";
 
 // Resolve o valor de `andamento` (só usado por Compra e Venda — ver
 // comentário completo em prisma/schema.prisma) a cada criação/edição: se o
@@ -415,7 +416,7 @@ export async function criarTransacaoAction(_prev: unknown, formData: FormData): 
 }
 
 export async function atualizarTransacaoAction(_prev: unknown, formData: FormData): Promise<ResultadoFormulario> {
-  await requireEdicao(["locacao", "compra_venda"]);
+  const sessaoEdicao = await requireEdicao(["locacao", "compra_venda"]);
 
   const id = texto(formData, "transacaoId");
   if (!id) return { erro: "Transação inválida." };
@@ -473,6 +474,8 @@ export async function atualizarTransacaoAction(_prev: unknown, formData: FormDat
       dadosAntes: antes,
       dadosDepois: depois
     });
+    // pedido de distrato do corretor em aberto: pôr a venda em Distrato/Cancelado por aqui também o atende
+    await darPorAtendidoSeCancelada(id, depois.status, sessaoEdicao.parceiroId);
   } catch (erro) {
     return { erro: mensagemDe(erro) };
   }
@@ -495,7 +498,7 @@ export async function atualizarTransacaoAction(_prev: unknown, formData: FormDat
 // de sucesso continua idêntico: sem redirect, só revalidatePath — o select
 // "salva sozinho" continua funcionando exatamente igual.
 export async function atualizarStatusTransacaoAction(formData: FormData) {
-  await requireEdicao(["locacao", "compra_venda"]);
+  const sessaoEdicao = await requireEdicao(["locacao", "compra_venda"]);
 
   const idRaw = formData.get("transacaoId");
   const statusRaw = formData.get("status");
@@ -536,6 +539,7 @@ export async function atualizarStatusTransacaoAction(formData: FormData) {
       dadosAntes: { status: antes.status },
       dadosDepois: { status: depois.status }
     });
+    await darPorAtendidoSeCancelada(id, depois.status, sessaoEdicao.parceiroId);
   } catch (erro) {
     redirect(`${voltarPara}?erro=${encodeURIComponent(mensagemDe(erro))}`);
   }

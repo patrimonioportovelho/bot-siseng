@@ -80,8 +80,19 @@ const ACOES: Record<string, string> = {
   contrato_cv_reabrir: "Reabriu o contrato",
   contrato_cv_cancelar: "Cancelou o contrato",
   contrato_cv_assinado: "Marcou o contrato como assinado",
-  contrato_cv_ajustes: "Ajustou o contrato"
+  contrato_cv_ajustes: "Ajustou o contrato",
+  distrato_solicitado: "Solicitou o distrato",
+  distrato_aceito: "Aceitou o pedido de distrato",
+  distrato_recusado: "Recusou o pedido de distrato",
+  distrato_cancelado: "Cancelou o pedido de distrato"
 };
+
+// Pedido de distrato: mostra as condições (ou a resposta do administrativo) escritas no momento.
+function textosDoDistrato(depois: unknown): string[] {
+  const o = depois && typeof depois === "object" ? (depois as Record<string, unknown>) : {};
+  const t = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
+  return [t(o.condicoes) ? `Condições: ${t(o.condicoes)}` : null, t(o.resposta) ? `Resposta: ${t(o.resposta)}` : null].filter((x): x is string => !!x);
+}
 
 const vazio = (v: unknown) => v === null || v === undefined || v === "" || (Array.isArray(v) && v.length === 0);
 const chave = (v: unknown) => (vazio(v) ? "" : typeof v === "object" ? JSON.stringify(v) : String(v));
@@ -138,7 +149,7 @@ export async function historicoDaTransacao(transacaoId: string, movimentacaoIds:
       quando: l.criado_em.toISOString(),
       quem: l.parceiro_id ? (nomes.get(l.parceiro_id) ?? null) : null,
       acao: movimentacao ? `${base} · lançamento financeiro` : base,
-      detalhes: diferencas(movimentacao ? CAMPOS_MOVIMENTACAO : CAMPOS_TRANSACAO, l.dados_antes, l.dados_depois)
+      detalhes: l.acao.startsWith("distrato_") ? textosDoDistrato(l.dados_depois) : diferencas(movimentacao ? CAMPOS_MOVIMENTACAO : CAMPOS_TRANSACAO, l.dados_antes, l.dados_depois)
     };
   });
 }

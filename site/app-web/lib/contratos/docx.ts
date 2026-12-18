@@ -81,9 +81,22 @@ function tirarRetoquesDoXml(xml: string): string {
     .reduce((acc, p) => acc.slice(0, p.ini) + acc.slice(p.fim), xml);
 }
 
+// Cabeçalho da primeira página (capa), quando o modelo tem um: a faixa de minuta vai nele, não no corpo, para não empurrar a
+// imagem de capa para a página seguinte.
+function arquivoDoCabecalhoDaCapa(zip: PizZip, xml: string): string | null {
+  if (!/<w:titlePg\b/.test(xml)) return null;
+  const id = xml.match(/<w:headerReference\b[^>]*w:type="first"[^>]*r:id="(\w+)"/)?.[1] ?? xml.match(/<w:headerReference\b[^>]*r:id="(\w+)"[^>]*w:type="first"/)?.[1];
+  const rels = zip.file("word/_rels/document.xml.rels")?.asText() ?? "";
+  const alvo = id ? (rels.match(new RegExp(`<Relationship\\b[^>]*Id="${id}"[^>]*Target="([^"]+)"`))?.[1] ?? rels.match(new RegExp(`<Relationship\\b[^>]*Target="([^"]+)"[^>]*Id="${id}"`))?.[1]) : undefined;
+  const caminho = alvo ? `word/${alvo.replace(/^\//, "").replace(/^word\//, "")}` : null;
+  return caminho && zip.file(caminho) ? caminho : null;
+}
+
 export function removerRetoques(docx: Buffer): Buffer {
   const { zip, xml } = abrirCorpo(docx);
   zip.file("word/document.xml", tirarRetoquesDoXml(xml));
+  const capa = arquivoDoCabecalhoDaCapa(zip, xml);
+  if (capa) zip.file(capa, tirarRetoquesDoXml(zip.file(capa)!.asText()));
   return zip.generate({ type: "nodebuffer", compression: "DEFLATE" });
 }
 
@@ -93,11 +106,21 @@ export function retocarContrato(docx: Buffer, opcoes: { faixa?: string; verifica
   const { zip, xml: original } = abrirCorpo(docx);
   let xml = tirarRetoquesDoXml(original);
 
-  if (opcoes.faixa) {
+  const capa = arquivoDoCabecalhoDaCapa(zip, xml);
+  const faixa = opcoes.faixa ? livre(opcoes.faixa, { negrito: true, cor: "C00000", tamanho: 24 }, 9001) : "";
+  if (capa) {
+    let hdr = tirarRetoquesDoXml(zip.file(capa)!.asText());
+    if (faixa) {
+      const fim = hdr.lastIndexOf("</w:hdr>");
+      if (fim < 0) throw new Error("O cabeçalho da capa do modelo está fora do padrão.");
+      hdr = hdr.slice(0, fim) + faixa + hdr.slice(fim);
+    }
+    zip.file(capa, hdr);
+  } else if (faixa) {
     const corpo = xml.match(/<w:body>/);
     if (!corpo || corpo.index === undefined) throw new Error("O modelo do contrato está sem o corpo do documento.");
     const pos = corpo.index + corpo[0].length;
-    xml = xml.slice(0, pos) + livre(opcoes.faixa, { negrito: true, cor: "C00000", tamanho: 24 }, 9001) + xml.slice(pos);
+    xml = xml.slice(0, pos) + faixa + xml.slice(pos);
   }
   zip.file("word/document.xml", xml);
 

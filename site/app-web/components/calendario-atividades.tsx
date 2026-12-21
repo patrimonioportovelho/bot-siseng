@@ -80,6 +80,18 @@ export function CalendarioAtividades({
     };
   }, [mes, carregar]);
 
+  // criou atividade ou bloqueou um dia: joga fora os meses guardados e busca de novo
+  useEffect(() => {
+    const recarregar = () => {
+      cache.current.clear();
+      emAndamento.current.clear();
+      atualizar((n) => n + 1);
+      void carregar(mes);
+    };
+    window.addEventListener("calendario:mudou", recarregar);
+    return () => window.removeEventListener("calendario:mudou", recarregar);
+  }, [mes, carregar]);
+
   function irPara(novo: string) {
     setMes(novo);
     setErro("");

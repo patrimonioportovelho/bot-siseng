@@ -10,6 +10,9 @@ import {
   reagendarSolicitacaoAgendaAction
 } from "../actions";
 import { BotaoSubmit } from "@/components/botao-submit";
+import { ImovelRota } from "@/components/imovel-rota";
+import { bloqueiosAtivos } from "@/lib/agenda/bloqueios";
+import { bloqueioDoDia, descricaoBloqueio, rotuloTamanho, textoDuracao, ymdPortoVelho } from "@/lib/agenda/regras";
 
 export const dynamic = "force-dynamic";
 
@@ -35,13 +38,16 @@ const CANCELADO_POR_LABEL: Record<string, string> = {
 // Pedidos que os corretores mandam pela Agenda do portal (app/portal/agenda)
 // — confirmar já vira uma Ordem de Marketing sozinha; recusar só registra o
 // motivo. Pedido do usuário em 09/08/2026.
-export default async function MarketingAgendaPage() {
+export default async function MarketingAgendaPage({ searchParams }: { searchParams: Promise<{ erro?: string }> }) {
+  const { erro } = await searchParams;
+  const bloqueios = await bloqueiosAtivos();
   const solicitacoes = await prisma.solicitacoes_agenda.findMany({
     where: { excluido: false },
     orderBy: [{ status: "asc" }, { created_at: "desc" }],
     include: {
       parceiros_solicitacoes_agenda_parceiro_idToparceiros: { select: { nome: true } },
-      marketing_ordens: { select: { id: true, id_legado: true, titulo: true } }
+      marketing_ordens: { select: { id: true, id_legado: true, titulo: true } },
+      imoveis: { select: { id_legado: true, endereco: true, rua: true, n_predial: true, bairro: true, lojas: { select: { cidade: true } } } }
     }
   });
 
@@ -61,6 +67,14 @@ export default async function MarketingAgendaPage() {
         ← Voltar para o quadro
       </Link>
 
+      {erro && <div className="text-xs rounded-lg px-3 py-2 border bg-red-50 border-red-200 text-red-700 mb-3">{erro}</div>}
+      <div className="text-[11px] text-gray-500 mb-3">
+        {bloqueios.length === 0 ? "Nenhum dia bloqueado." : `🔒 Bloqueios: ${bloqueios.map((b) => `${descricaoBloqueio(b)} (${b.motivo})`).join(" · ")}.`}{" "}
+        <Link href="/manutencao/calendario" className="text-primary underline">
+          Bloquear ou liberar dias no Calendário
+        </Link>
+      </div>
+
       <div className="bg-white border border-gray-200 rounded-xl p-4 mb-5">
         <div className="text-sm font-bold text-gray-800 mb-3">
           Pendentes {pendentes.length > 0 && <span className="text-[#A9822E]">({pendentes.length})</span>}
@@ -79,6 +93,16 @@ export default async function MarketingAgendaPage() {
                 {s.tipo ? ` · ${s.tipo}` : ""} · Sugerido: {formatDataHora(s.data_hora_sugerida)}
               </div>
               {s.descricao && <p className="text-xs text-gray-600 mb-2">{s.descricao}</p>}
+              <ImovelRota imovel={s.imoveis} />
+              {(s.duracao_min || s.tamanho_imovel) && (
+                <div className="text-[11px] text-gray-600">
+                  ⏱ {s.duracao_min ? `Cerca de ${textoDuracao(s.duracao_min)} de captação` : ""}
+                  {rotuloTamanho(s.tamanho_imovel) ? ` · Imóvel ${rotuloTamanho(s.tamanho_imovel)}` : ""}
+                </div>
+              )}
+              {bloqueioDoDia(ymdPortoVelho(s.data_hora_sugerida), bloqueios) && (
+                <div className="text-[11px] text-red-600 mt-1">🔒 A data sugerida está bloqueada: informe outra para confirmar.</div>
+              )}
 
               <div className="grid md:grid-cols-2 gap-3 mt-2">
                 <form action={confirmarSolicitacaoAgendaAction} className="flex flex-col gap-2 border border-green-100 bg-green-50/40 rounded-lg p-2.5">

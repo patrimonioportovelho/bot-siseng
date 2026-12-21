@@ -19,6 +19,6 @@ export async function GET(req: Request) {
   const [ano, m] = mes.split("-").map(Number);
   if (m < 1 || m > 12 || ano < 1990 || ano > 2100) return NextResponse.json({ erro: "Mês inválido." }, { status: 400 });
 
-  const itens = await itensDoMes({ ano, mesIndice: m - 1, lojas: await lojasSelecionadas() });
+  const itens = await itensDoMes({ ano, mesIndice: m - 1, lojas: await lojasSelecionadas(), parceiroId: sessao.parceiroId });
   return NextResponse.json({ mes, itens });
 }

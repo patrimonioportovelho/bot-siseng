@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Topbar } from "@/components/topbar";
 import { BotaoSubmit } from "@/components/botao-submit";
+import { ImovelRota } from "@/components/imovel-rota";
 import { prisma } from "@/lib/prisma";
 import { MarketingEditarForm } from "@/components/marketing-editar-form";
 import { MarketingChecklist } from "@/components/marketing-checklist";
@@ -37,10 +38,10 @@ export default async function MarketingDetalhePage({
   searchParams
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ salvo?: string }>;
+  searchParams: Promise<{ salvo?: string; erro?: string }>;
 }) {
   const { id } = await params;
-  const { salvo } = await searchParams;
+  const { salvo, erro } = await searchParams;
 
   const ordem = await prisma.marketing_ordens.findUnique({
     where: { id },
@@ -76,7 +77,7 @@ export default async function MarketingDetalhePage({
     ordem.imovel_id
       ? prisma.imoveis.findUnique({
           where: { id: ordem.imovel_id },
-          select: { endereco: true, valor_venda: true, valor_avaliacao: true }
+          select: { id_legado: true, endereco: true, rua: true, n_predial: true, bairro: true, lojas: { select: { cidade: true } }, valor_venda: true, valor_avaliacao: true }
         })
       : null,
     // Lista completa pro autocomplete de "Imóvel vinculado" na ficha (pedido
@@ -119,6 +120,8 @@ export default async function MarketingDetalhePage({
         )}
       </div>
 
+      {erro && <div className="bg-red-50 border border-red-200 text-red-700 text-xs rounded-lg px-3 py-2 mb-4">{erro}</div>}
+
       {salvo === "1" && (
         <div className="bg-green-50 border border-green-200 text-green-700 text-xs rounded-lg px-3 py-2 mb-4">
           Ordem de Marketing salva com sucesso.
@@ -160,6 +163,11 @@ export default async function MarketingDetalhePage({
         {ordem.data_captacao && (
           <div className="text-xs text-primary font-semibold mt-1">
             Horário confirmado: {formatDataHora(ordem.data_captacao)}
+          </div>
+        )}
+        {imovel && (
+          <div className="mt-2">
+            <ImovelRota imovel={imovel} />
           </div>
         )}
         <div className="flex items-center gap-3 flex-wrap mt-2">

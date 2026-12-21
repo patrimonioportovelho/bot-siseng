@@ -5,6 +5,9 @@ import { TIPO_ATIVIDADE_LABEL as TIPO_ATIVIDADE_LABEL_GESTAO } from "@/lib/gesto
 import { TIPO_ATIVIDADE_LABEL as TIPO_ATIVIDADE_LABEL_MARKETING } from "@/lib/marketing/opcoes";
 import { ocorrenciasNoIntervalo } from "@/lib/eventos/ocorrencias";
 import { aniversariantesClientes, aniversariantesParceiros, tituloAniversario } from "@/lib/aniversarios";
+import { atividadesVisiveis } from "@/lib/agenda/servico";
+import { bloqueiosAtivos } from "@/lib/agenda/bloqueios";
+import { bloqueioDoDia, descricaoBloqueio, horaFinal } from "@/lib/agenda/regras";
 
 // Item do calendário compartilhado (Manutenção, Gestões, Marketing, Eventos e
 // Aniversários) já pronto para ir ao navegador: datas como "yyyy-mm-dd" (dia de
@@ -21,6 +24,8 @@ export type ItemCalendario = {
   cancelado?: boolean;
   canceladoMotivo?: string | null;
   aniversario?: boolean;
+  // atividade/lembrete criado no calendário, ou dia bloqueado para o marketing
+  estilo?: "agenda" | "lembrete" | "bloqueio";
 };
 
 const ymdDb = (d: Date) => d.toISOString().slice(0, 10); // colunas @db.Date (meia-noite UTC)
@@ -29,8 +34,8 @@ const ymdLocal = (d: Date) =>
 
 // Tudo que cai no mês pedido. Sempre inclui os aniversários (a tela liga/desliga
 // sem nova consulta); respeita o filtro de Loja.
-export async function itensDoMes(params: { ano: number; mesIndice: number; lojas: string[] }): Promise<ItemCalendario[]> {
-  const { ano, mesIndice, lojas } = params;
+export async function itensDoMes(params: { ano: number; mesIndice: number; lojas: string[]; parceiroId: string | null }): Promise<ItemCalendario[]> {
+  const { ano, mesIndice, lojas, parceiroId } = params;
   const inicioMes = new Date(ano, mesIndice, 1);
   const fimMes = new Date(ano, mesIndice + 1, 1);
   // Filtro de Loja — via imóvel vinculado (mesmo padrão de app/manutencao/painel/page.tsx).
@@ -80,6 +85,34 @@ export async function itensDoMes(params: { ano: number; mesIndice: number; lojas
 
   const agora = hojePortoVelho();
 
+  // Atividades/lembretes personalizados e dias bloqueados do marketing.
+  const [personalizadas, bloqueios] = await Promise.all([
+    atividadesVisiveis(parceiroId, new Date(Date.UTC(ano, mesIndice, 1)), new Date(Date.UTC(ano, mesIndice + 1, 1))),
+    bloqueiosAtivos()
+  ]);
+  const hojeYmd = ymdLocal(agora);
+  const itensPersonalizados: ItemCalendario[] = personalizadas.map((a) => {
+    const fim = horaFinal(a.hora, a.duracao_min);
+    return {
+      id: `agenda-${a.id}`,
+      tipoLabel: a.tipo === "lembrete" ? "Lembrete" : "Atividade",
+      titulo: a.titulo,
+      data: ymdDb(a.data),
+      hora: fim ? `${a.hora}–${fim}` : a.hora,
+      feito: ymdDb(a.data) < hojeYmd,
+      href: `/manutencao/calendario/${a.id}`,
+      contexto: a.local ?? (a.publico === "todos" ? "Toda a equipe" : a.publico === "so_eu" ? "Só para mim" : "Pessoas marcadas"),
+      estilo: a.tipo === "lembrete" ? "lembrete" : "agenda"
+    };
+  });
+  const diasNoMes = new Date(Date.UTC(ano, mesIndice + 1, 0)).getUTCDate();
+  const itensBloqueados: ItemCalendario[] = Array.from({ length: diasNoMes }, (_, i) => `${ano}-${String(mesIndice + 1).padStart(2, "0")}-${String(i + 1).padStart(2, "0")}`).flatMap((dia) => {
+    const b = bloqueioDoDia(dia, bloqueios);
+    return b
+      ? [{ id: `bloqueio-${b.id}-${dia}`, tipoLabel: "Marketing bloqueado", titulo: `🔒 ${b.motivo}`, data: dia, feito: false, href: "/manutencao/calendario", contexto: descricaoBloqueio(b), estilo: "bloqueio" as const }]
+      : [];
+  });
+
   // Cada evento vira um item por ocorrência dentro do mês; "feito" só pinta de
   // verde o que já passou (evento não tem "concluir").
   const itensEventos: ItemCalendario[] = eventos.flatMap((ev) =>
@@ -106,6 +139,8 @@ export async function itensDoMes(params: { ano: number; mesIndice: number; lojas
   }));
 
   return [
+    ...itensBloqueados,
+    ...itensPersonalizados,
     ...itensEventos,
     ...itensAniversarios,
     ...atividadesManutencao.map((a) => ({
@@ -143,7 +178,7 @@ export async function itensDoMes(params: { ano: number; mesIndice: number; lojas
       tipoLabel: TIPO_ATIVIDADE_LABEL_MARKETING[a.tipo] ?? a.tipo,
       titulo: a.titulo,
       data: ymdDb(a.data),
-      hora: a.hora,
+      hora: horaFinal(a.hora, a.duracao_min) ? `${a.hora}–${horaFinal(a.hora, a.duracao_min)}` : a.hora,
       feito: a.feito,
       href: `/marketing/${a.marketing_ordens.id}`,
       contexto: a.marketing_ordens.titulo,

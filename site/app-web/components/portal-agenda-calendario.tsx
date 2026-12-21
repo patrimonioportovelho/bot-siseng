@@ -6,27 +6,28 @@ import { hojePortoVelho } from "@/lib/format";
 // tem acesso (Marketing, Manutenção não têm tela própria no portal). É
 // overview do que já está confirmado, não um calendário de compromisso
 // pessoal.
-type Item = {
+export type Item = {
   id: string;
   tipoLabel: string;
   titulo: string;
   data: Date;
   hora?: string | null;
   contexto: string;
-  cor: "azul" | "verde" | "roxo" | "amarelo" | "rosa" | "laranja";
+  cor: "azul" | "verde" | "roxo" | "amarelo" | "rosa" | "laranja" | "cinza";
   cancelado?: boolean;
   canceladoMotivo?: string | null;
 };
 
 const DIAS_SEMANA = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 
-const CORES: Record<Item["cor"], string> = {
+export const CORES: Record<Item["cor"], string> = {
   azul: "bg-[#33587F]/10 text-[#33587F] border-[#33587F]/30",
   verde: "bg-[#3C7A57]/10 text-[#3C7A57] border-[#3C7A57]/30",
   roxo: "bg-primary/10 text-primary border-primary/30",
   amarelo: "bg-[#A9822E]/10 text-[#A9822E] border-[#A9822E]/30",
   rosa: "bg-pink-50 text-pink-700 border-pink-200",
-  laranja: "bg-orange-50 text-orange-700 border-orange-200"
+  laranja: "bg-orange-50 text-orange-700 border-orange-200",
+  cinza: "bg-gray-700 text-white border-gray-700 font-semibold"
 };
 
 function mesmoDia(a: Date, b: Date): boolean {

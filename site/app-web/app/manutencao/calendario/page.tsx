@@ -5,6 +5,12 @@ import { hojePortoVelho } from "@/lib/format";
 import { lojasSelecionadas } from "@/lib/lojas/filtro";
 import { itensDoMes } from "@/lib/calendario/atividades";
 import { coberturaDatasNascimento } from "@/lib/aniversarios";
+import { AgendaGerenciar } from "@/components/agenda-gerenciar";
+import { requireAdminSession } from "@/lib/auth";
+import { acessosDaSessao, nivelEmModulos } from "@/lib/acessos";
+import { bloqueiosAtivos } from "@/lib/agenda/bloqueios";
+import { equipeDaAgenda } from "@/lib/agenda/servico";
+import { hojeInputDate } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
@@ -31,9 +37,14 @@ export default async function ManutencaoCalendarioPage({
   const { mes, aniv } = await searchParams;
   const { ano, mesIndice } = parseMes(mes);
 
-  const [itens, cobertura] = await Promise.all([
-    lojasSelecionadas().then((lojas) => itensDoMes({ ano, mesIndice, lojas })),
-    coberturaDatasNascimento({ incluirParceiros: true })
+  const sessao = await requireAdminSession();
+  const acessos = acessosDaSessao(sessao);
+
+  const [itens, cobertura, equipe, bloqueios] = await Promise.all([
+    lojasSelecionadas().then((lojas) => itensDoMes({ ano, mesIndice, lojas, parceiroId: sessao.parceiroId })),
+    coberturaDatasNascimento({ incluirParceiros: true }),
+    equipeDaAgenda(),
+    bloqueiosAtivos()
   ]);
 
   return (
@@ -44,6 +55,14 @@ export default async function ManutencaoCalendarioPage({
         <div className="text-sm font-bold text-gray-800">Atividades · Calendário</div>
         <AtividadesTabs ativo="/manutencao/calendario" />
       </div>
+
+      <AgendaGerenciar
+        pessoas={equipe.map((p) => ({ id: p.id, nome: p.nome, funcao: p.funcao, temEmail: !!p.email?.trim() }))}
+        bloqueios={bloqueios}
+        hoje={hojeInputDate()}
+        podeCriar={nivelEmModulos(acessos, ["atividades"]) === "editar"}
+        podeBloquear={nivelEmModulos(acessos, ["marketing"]) === "editar"}
+      />
 
       <CalendarioAtividades
         mesInicial={`${ano}-${String(mesIndice + 1).padStart(2, "0")}`}

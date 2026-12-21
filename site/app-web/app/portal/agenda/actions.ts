@@ -7,12 +7,21 @@ import { logAlteracaoPortal } from "@/lib/auth";
 import { registrarEJogarErro } from "@/lib/erros";
 import { dataHoraPortoVelho } from "@/lib/format";
 import { gerarProximoIdOrdemMarketing } from "@/lib/marketing/id-legado";
+import { redirect } from "next/navigation";
+import { TIPOS_MATERIAL } from "@/lib/marketing/opcoes";
+import { bloqueioNaData } from "@/lib/agenda/bloqueios";
+import { duracaoEstimada, enderecoDoImovel, mensagemDiaBloqueado } from "@/lib/agenda/regras";
 
 function texto(formData: FormData, campo: string): string | null {
   const v = formData.get(campo);
   if (typeof v !== "string") return null;
   const t = v.trim();
   return t.length > 0 ? t : null;
+}
+
+// volta para a agenda mostrando o motivo (um erro lançado viraria a tela genérica de falha)
+function voltarComErro(mensagem: string): never {
+  redirect(`/portal/agenda?erro=${encodeURIComponent(mensagem)}`);
 }
 
 // Pedido do corretor pela Agenda — ele não agenda direto (só o setor pode
@@ -26,7 +35,7 @@ export async function criarSolicitacaoAgendaAction(formData: FormData) {
   const titulo = texto(formData, "titulo");
   const dataSugerida = texto(formData, "data_sugerida");
   const horarioSugerido = texto(formData, "horario_sugerido");
-  if (!titulo || !dataSugerida) throw new Error("Título e data sugerida são obrigatórios.");
+  if (!titulo || !dataSugerida) voltarComErro("Título e data sugerida são obrigatórios.");
 
   // dataHoraPortoVelho — não trocar por `new Date(...)` puro sem fuso: o
   // corretor está digitando no horário dele (Porto Velho), não no do
@@ -34,10 +43,24 @@ export async function criarSolicitacaoAgendaAction(formData: FormData) {
   const dataHora = dataHoraPortoVelho(dataSugerida, horarioSugerido ?? "09:00");
   if (Number.isNaN(dataHora.getTime())) throw new Error("Data sugerida inválida.");
 
-  // Imóvel próprio (opcional) — "cadastro inteligente" da OM, 09/08/2026: o
-  // corretor escolhe entre os imóveis já vinculados a ele (parceiro_id),
-  // sem precisar cadastrar de novo nem digitar endereço/valor à mão.
+  const bloqueio = await bloqueioNaData(dataSugerida);
+  if (bloqueio) voltarComErro(mensagemDiaBloqueado(dataSugerida, bloqueio));
+
+  // Imóvel cadastrado é obrigatório: o marketing precisa do endereço para ver a distância.
   const imovelId = texto(formData, "imovel_id");
+  const imovel = imovelId
+    ? await prisma.imoveis.findFirst({
+        where: { id: imovelId, parceiro_id: session.parceiroId, excluido: false },
+        select: { endereco: true, rua: true, n_predial: true, bairro: true, lojas: { select: { cidade: true } } }
+      })
+    : null;
+  if (!imovel) voltarComErro("Escolha um imóvel cadastrado em seu nome.");
+  if (!enderecoDoImovel(imovel)) voltarComErro("Esse imóvel está sem endereço. Complete o cadastro antes de pedir ao marketing.");
+
+  const tipo = texto(formData, "tipo");
+  const tamanho = texto(formData, "tamanho");
+  const duracao = tipo && tamanho && TIPOS_MATERIAL.includes(tipo) ? duracaoEstimada(tamanho, tipo) : null;
+  if (!duracao) voltarComErro("Informe o tipo (foto, vídeo ou ambos) e o tamanho do imóvel.");
 
   const criada = await prisma.solicitacoes_agenda
     .create({
@@ -46,7 +69,9 @@ export async function criarSolicitacaoAgendaAction(formData: FormData) {
         setor: "marketing",
         titulo,
         descricao: texto(formData, "descricao"),
-        tipo: texto(formData, "tipo"),
+        tipo,
+        tamanho_imovel: tamanho,
+        duracao_min: duracao,
         data_hora_sugerida: dataHora,
         imovel_id: imovelId,
         status: "pendente"
@@ -88,6 +113,7 @@ export async function criarSolicitacaoAgendaAction(formData: FormData) {
   // "Pedidos da Agenda", /marketing/agenda lista o pedido em si.
   revalidatePath("/marketing/agenda");
   revalidatePath("/marketing");
+  redirect(`/portal/agenda?ano=${dataSugerida.slice(0, 4)}&mes=${Number(dataSugerida.slice(5, 7))}&ok=1`);
 }
 
 // Cancelamento pelo lado do corretor — pedido do usuário 16/08/2026 ("se
@@ -172,6 +198,8 @@ export async function reagendarSolicitacaoAgendaCorretorAction(formData: FormDat
 
   const novaDataHora = dataHoraPortoVelho(novaData, novoHorario ?? "09:00");
   if (Number.isNaN(novaDataHora.getTime())) throw new Error("Data inválida.");
+  const bloqueio = await bloqueioNaData(novaData);
+  if (bloqueio) voltarComErro(mensagemDiaBloqueado(novaData, bloqueio));
 
   await prisma.solicitacoes_agenda.update({
     where: { id },

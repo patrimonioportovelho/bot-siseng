@@ -4,6 +4,8 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { logAlteracao, requireEdicao } from "@/lib/auth";
+import { bloqueioNaData } from "@/lib/agenda/bloqueios";
+import { mensagemDiaBloqueado, ymdPortoVelho } from "@/lib/agenda/regras";
 import { registrarEJogarErro } from "@/lib/erros";
 import { logMovimentoQuadro } from "@/lib/quadro-log";
 import { gerarProximoIdOrdemMarketing } from "@/lib/marketing/id-legado";
@@ -387,6 +389,10 @@ export async function criarAtividadeAction(formData: FormData) {
     throw new Error("Tipo, título e data são obrigatórios pra agendar a atividade.");
   }
 
+  const diaEscolhido = texto(formData, "data") as string;
+  const bloqueio = await bloqueioNaData(diaEscolhido);
+  if (bloqueio) redirect(`/marketing/${ordemId}?erro=${encodeURIComponent(mensagemDiaBloqueado(diaEscolhido, bloqueio))}`);
+
   await prisma.marketing_atividades
     .create({
       data: {
@@ -561,6 +567,11 @@ export async function confirmarSolicitacaoAgendaAction(formData: FormData) {
   // não do servidor.
   const dataConfirmada = novaData ? dataHoraPortoVelho(novaData, novaHora ?? "09:00") : solicitacao.data_hora_sugerida;
   const horaConfirmada = novaHora ?? formatHoraPortoVelho(dataConfirmada);
+  const diaConfirmado = novaData ?? ymdPortoVelho(dataConfirmada);
+  const bloqueio = await bloqueioNaData(diaConfirmado);
+  if (bloqueio) redirect(`/marketing/agenda?erro=${encodeURIComponent(mensagemDiaBloqueado(diaConfirmado, bloqueio))}`);
+  // marketing_atividades.data é só o dia: sem isto, um horário à noite gravaria o dia seguinte
+  const diaDaAtividade = new Date(`${diaConfirmado}T00:00:00.000Z`);
 
   let ordemId = solicitacao.marketing_ordem_id;
 
@@ -600,8 +611,9 @@ export async function confirmarSolicitacaoAgendaAction(formData: FormData) {
           marketing_ordem_id: ordemId,
           tipo: "captacao",
           titulo: solicitacao.titulo,
-          data: dataConfirmada,
+          data: diaDaAtividade,
           hora: horaConfirmada,
+          duracao_min: solicitacao.duracao_min,
           notas: solicitacao.descricao
         }
       })
@@ -618,8 +630,9 @@ export async function confirmarSolicitacaoAgendaAction(formData: FormData) {
       await prisma.marketing_atividades.update({
         where: { id: atividadeExistente.id },
         data: {
-          data: dataConfirmada,
+          data: diaDaAtividade,
           hora: horaConfirmada,
+          duracao_min: solicitacao.duracao_min,
           cancelado: false,
           cancelado_motivo: null,
           cancelado_por_tipo: null,
@@ -632,8 +645,9 @@ export async function confirmarSolicitacaoAgendaAction(formData: FormData) {
           marketing_ordem_id: ordemId,
           tipo: "captacao",
           titulo: solicitacao.titulo,
-          data: dataConfirmada,
+          data: diaDaAtividade,
           hora: horaConfirmada,
+          duracao_min: solicitacao.duracao_min,
           notas: solicitacao.descricao
         }
       });
@@ -759,6 +773,9 @@ export async function reagendarSolicitacaoAgendaAction(formData: FormData) {
 
   const novaDataHora = dataHoraPortoVelho(novaData, novaHora ?? "09:00");
   const horaTexto = novaHora ?? formatHoraPortoVelho(novaDataHora);
+  const bloqueio = await bloqueioNaData(novaData);
+  if (bloqueio) redirect(`/marketing/agenda?erro=${encodeURIComponent(mensagemDiaBloqueado(novaData, bloqueio))}`);
+  const diaDaAtividade = new Date(`${novaData}T00:00:00.000Z`);
 
   await prisma.$transaction(async (tx) => {
     await tx.solicitacoes_agenda.update({
@@ -785,7 +802,7 @@ export async function reagendarSolicitacaoAgendaAction(formData: FormData) {
       if (atividade) {
         await tx.marketing_atividades.update({
           where: { id: atividade.id },
-          data: { data: novaDataHora, hora: horaTexto, cancelado: false, cancelado_motivo: null, cancelado_por_tipo: null, cancelado_em: null }
+          data: { data: diaDaAtividade, hora: horaTexto, duracao_min: solicitacao.duracao_min, cancelado: false, cancelado_motivo: null, cancelado_por_tipo: null, cancelado_em: null }
         });
       } else {
         await tx.marketing_atividades.create({
@@ -793,8 +810,9 @@ export async function reagendarSolicitacaoAgendaAction(formData: FormData) {
             marketing_ordem_id: solicitacao.marketing_ordem_id,
             tipo: "captacao",
             titulo: solicitacao.titulo,
-            data: novaDataHora,
+            data: diaDaAtividade,
             hora: horaTexto,
+            duracao_min: solicitacao.duracao_min,
             notas: solicitacao.descricao
           }
         });

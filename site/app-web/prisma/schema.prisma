@@ -1742,6 +1742,7 @@ model marketing_atividades {
   cancelado_em       DateTime?        @db.Timestamptz(6)
   created_at         DateTime         @default(now()) @db.Timestamptz(6)
   marketing_ordens   marketing_ordens @relation(fields: [marketing_ordem_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  duracao_min        Int?
 
   @@index([marketing_ordem_id], map: "idx_marketing_atividades_ordem")
   @@index([data], map: "idx_marketing_atividades_data")
@@ -1811,6 +1812,8 @@ model solicitacoes_agenda {
   imoveis                     imoveis?          @relation(fields: [imovel_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   parceiros_solicitacoes_agenda_parceiro_idToparceiros                 parceiros  @relation("solicitacoes_agenda_parceiro_idToparceiros", fields: [parceiro_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   parceiros_solicitacoes_agenda_respondido_por_parceiro_idToparceiros  parceiros? @relation("solicitacoes_agenda_respondido_por_parceiro_idToparceiros", fields: [respondido_por_parceiro_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  duracao_min                 Int?
+  tamanho_imovel              String?
 
   @@index([parceiro_id], map: "idx_solicitacoes_agenda_parceiro")
   @@index([status], map: "idx_solicitacoes_agenda_status")
@@ -2596,4 +2599,47 @@ model transacoes_distratos {
 
   @@index([transacao_id])
   @@index([status])
+}
+
+// Dias em que o marketing não recebe agendamento (assinado com o PIN de quem bloqueou).
+model agenda_bloqueios {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tipo         String
+  data_inicio  DateTime  @db.Date
+  data_fim     DateTime? @db.Date
+  dia_semana   Int?      @db.SmallInt
+  motivo       String
+  criado_por   String    @db.Uuid
+  criado_em    DateTime  @default(now()) @db.Timestamptz(6)
+  removido_por String?   @db.Uuid
+  removido_em  DateTime? @db.Timestamptz(6)
+}
+
+// Atividades e lembretes criados pelo administrativo no calendário.
+model agenda_atividades {
+  id                String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tipo              String
+  titulo            String
+  descricao         String?
+  local             String?
+  data              DateTime               @db.Date
+  hora              String?
+  duracao_min       Int?
+  publico           String
+  criado_por        String                 @db.Uuid
+  criado_em         DateTime               @default(now()) @db.Timestamptz(6)
+  email_enviado_em  DateTime?              @db.Timestamptz(6)
+  excluido          Boolean                @default(false)
+  participantes     agenda_participantes[]
+
+  @@index([data], map: "idx_agenda_atividades_data")
+}
+
+model agenda_participantes {
+  atividade_id String            @db.Uuid
+  parceiro_id  String            @db.Uuid
+  atividade    agenda_atividades @relation(fields: [atividade_id], references: [id], onDelete: Cascade)
+
+  @@id([atividade_id, parceiro_id])
+  @@index([parceiro_id], map: "idx_agenda_participantes_parceiro")
 }

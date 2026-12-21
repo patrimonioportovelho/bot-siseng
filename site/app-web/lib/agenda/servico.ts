@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { FUNCOES_EQUIPE } from "@/lib/parceiros/opcoes";
 import { bloqueioDoDia, dataBr, type Bloqueio } from "@/lib/agenda/regras";
+import { hojeInputDate } from "@/lib/format";
 
 // quem pode ser marcado numa atividade: a equipe ativa
 export function equipeDaAgenda() {
@@ -81,7 +82,8 @@ export async function criarAtividadeDaAgenda(criadorId: string, e: EntradaAtivid
       duracao_min: e.hora && e.duracaoMin > 0 ? Math.min(Math.round(e.duracaoMin), 24 * 60) : null,
       publico: e.publico,
       criado_por: criadorId,
-      participantes: { createMany: { data: ids.map((parceiro_id) => ({ parceiro_id })) } }
+      // quem criou já sabe: não recebe aviso de "você foi marcado"
+      participantes: { createMany: { data: ids.map((parceiro_id) => ({ parceiro_id, visto_em: parceiro_id === criadorId ? new Date() : null })) } }
     }
   });
   return { ok: true, id: criada.id, participantes: ids.length };
@@ -97,4 +99,21 @@ export function atividadesVisiveis(parceiroId: string | null, de: Date, ate: Dat
     },
     orderBy: [{ data: "asc" }, { hora: "asc" }]
   });
+}
+
+// atividades em que a pessoa foi marcada, de hoje em diante, e que ela ainda não deu "Ciente"
+export function novidadesDaAgenda(parceiroId: string) {
+  return prisma.agenda_atividades.findMany({
+    where: {
+      excluido: false,
+      data: { gte: comoData(hojeInputDate()) },
+      criado_por: { not: parceiroId },
+      participantes: { some: { parceiro_id: parceiroId, visto_em: null } }
+    },
+    orderBy: [{ data: "asc" }, { hora: "asc" }]
+  });
+}
+
+export async function darCienciaNaAgenda(parceiroId: string, atividadeId?: string): Promise<void> {
+  await prisma.agenda_participantes.updateMany({ where: { parceiro_id: parceiroId, visto_em: null, ...(atividadeId ? { atividade_id: atividadeId } : {}) }, data: { visto_em: new Date() } });
 }

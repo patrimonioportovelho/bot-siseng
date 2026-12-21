@@ -6,7 +6,7 @@ import { slaDaOrdem, labelColuna as labelColunaMarketing, COLUNAS_ENCERRADAS, pr
 import { proximaOcorrencia } from "@/lib/eventos/ocorrencias";
 import { podeVerEvento } from "@/lib/eventos/opcoes";
 import { avisosDeDistratoParaAdm, avisosDeDistratoParaCorretor } from "@/lib/transacoes/distrato";
-import { lembretesDaAgenda } from "@/lib/agenda/lembretes";
+import { avisosDaAgendaNoPortal, lembretesDaAgenda } from "@/lib/agenda/lembretes";
 
 // Sino de notificações do administrativo (Topbar) — pedido do usuário em
 // 08/08/2026. Junta tudo que precisa de atenção em um lugar só, sem
@@ -408,8 +408,8 @@ export async function obterNotificacoesPortal(funcaoDoParceiro: string | null, p
   const href = (id: string) => `/portal/clientes/${id}`;
   const doCrm = await Promise.all([atividadesDeClientes(parceiroId, href), parceiroId ? lembretesDeClientes({ parceiroId, autorId: parceiroId }, href) : []]);
   itens.push(...doCrm.flat());
-  // atividades e lembretes da agenda em que ele foi marcado (hoje e amanhã)
-  itens.push(...(await lembretesDaAgenda(parceiroId, (_id, ymd) => `/portal/agenda?ano=${ymd.slice(0, 4)}&mes=${Number(ymd.slice(5, 7))}&dia=${Number(ymd.slice(8, 10))}`).catch(() => [])));
+  // atividades e lembretes da agenda em que ele foi marcado
+  itens.push(...(await avisosDaAgendaNoPortal(parceiroId, (ymd) => `/portal/agenda?ano=${ymd.slice(0, 4)}&mes=${Number(ymd.slice(5, 7))}&dia=${Number(ymd.slice(8, 10))}`).catch(() => [])));
   // resposta do administrativo aos pedidos de distrato dele
   itens.push(...(await avisosDeDistratoParaCorretor(parceiroId).catch(() => [])));
 

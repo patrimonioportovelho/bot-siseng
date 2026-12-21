@@ -10,6 +10,7 @@ import { gerarProximoIdOrdemMarketing } from "@/lib/marketing/id-legado";
 import { redirect } from "next/navigation";
 import { TIPOS_MATERIAL } from "@/lib/marketing/opcoes";
 import { bloqueioNaData } from "@/lib/agenda/bloqueios";
+import { darCienciaNaAgenda } from "@/lib/agenda/servico";
 import { duracaoEstimada, enderecoDoImovel, mensagemDiaBloqueado } from "@/lib/agenda/regras";
 
 function texto(formData: FormData, campo: string): string | null {
@@ -225,4 +226,14 @@ export async function reagendarSolicitacaoAgendaCorretorAction(formData: FormDat
   revalidatePath("/portal/agenda");
   revalidatePath("/marketing/agenda");
   revalidatePath("/marketing");
+}
+
+// "Ciente" no aviso de que foi marcado numa atividade (sem id = todas).
+export async function cienteNaAgendaAction(formData: FormData) {
+  const session = await requirePortalSession();
+  const id = texto(formData, "atividadeId");
+  if (id && !/^[0-9a-f-]{36}$/i.test(id)) return;
+  await darCienciaNaAgenda(session.parceiroId, id ?? undefined);
+  revalidatePath("/portal/agenda");
+  revalidatePath("/portal");
 }

@@ -46,7 +46,7 @@ export default async function AtividadeDaAgendaPage({ params }: { params: Promis
           {a.descricao && <p className="text-xs text-gray-700 mt-2 whitespace-pre-line">{a.descricao}</p>}
         </div>
         <div className="text-xs text-gray-600">
-          <span className="font-semibold">Participam ({marcados.length}):</span> {marcados.map((p) => p.nome).join(", ")}
+          <span className="font-semibold">Participam ({marcados.length}):</span> {marcados.map((p) => (p.id !== a.criado_por && a.participantes.some((x) => x.parceiro_id === p.id && x.visto_em) ? `${p.nome} ✓ ciente` : p.nome)).join(", ")}
         </div>
         <div className="text-[11px] text-gray-400">
           Criado por {pessoas.find((p) => p.id === a.criado_por)?.nome ?? "—"} em {formatDataHora(a.criado_em)}

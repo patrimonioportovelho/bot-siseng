@@ -17,6 +17,7 @@ import { buscarRankingHonorariosMes, avaliarRankingCorretor } from "@/lib/parcei
 import { PortalRankingHonorarioBanner } from "@/components/portal-ranking-honorario-banner";
 import { PortalDesempenho } from "@/components/portal-desempenho";
 import { buscarDesempenho, resolverPeriodo } from "@/lib/portal/desempenho";
+import { novidadesDaAgenda } from "@/lib/agenda/servico";
 
 const IMOBVIEW_URL = "https://www.imobview.pro/login";
 
@@ -119,6 +120,7 @@ export default async function PortalPage({
   });
 
   const [
+    marcacoesNovas,
     pedidosAgendaRespondidos,
     metasAtivas,
     noticias,
@@ -142,6 +144,8 @@ export default async function PortalPage({
     administracoesGrafico,
     desempenho
   ] = await Promise.all([
+    // Atividades/lembretes em que ele foi marcado e ainda não deu "Ciente".
+    novidadesDaAgenda(pid),
     // Pedidos de Agenda que o setor já respondeu e o corretor ainda não
     // abriu — vira o banner de notificação abaixo (some sozinho assim que
     // ele visita /portal/agenda, ver app/portal/agenda/page.tsx).
@@ -374,6 +378,15 @@ export default async function PortalPage({
           Seu desempenho no período, a carteira, os negócios em andamento, as avaliações de crédito e os honorários.
           As ações pra criar um novo cadastro ficaram no menu ao lado.
         </p>
+
+        {marcacoesNovas.length > 0 && (
+          <Link href="/portal/agenda" className="block bg-primary/5 border border-primary/30 text-primary text-xs rounded-xl px-4 py-3 mb-4 hover:bg-primary/10">
+            <span className="font-semibold">
+              🔔 {marcacoesNovas.length === 1 ? `Você foi marcado na Agenda: ${marcacoesNovas[0].titulo}.` : `Você foi marcado em ${marcacoesNovas.length} atividades da Agenda.`}
+            </span>{" "}
+            Toque pra ver →
+          </Link>
+        )}
 
         {pedidosAgendaRespondidos.length > 0 && (
           <Link

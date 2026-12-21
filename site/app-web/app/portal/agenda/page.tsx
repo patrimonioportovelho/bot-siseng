@@ -3,9 +3,9 @@ import { PortalHeader } from "@/components/portal-header";
 import { CORES, PortalAgendaCalendario, type Item } from "@/components/portal-agenda-calendario";
 import { PortalAgendaFiltro } from "@/components/portal-agenda-filtro";
 import { PortalSolicitarAtividade } from "@/components/portal-solicitar-atividade";
-import { atividadesVisiveis } from "@/lib/agenda/servico";
+import { atividadesVisiveis, novidadesDaAgenda } from "@/lib/agenda/servico";
 import { bloqueiosAtivos } from "@/lib/agenda/bloqueios";
-import { bloqueioDoDia, descricaoBloqueio, enderecoDoImovel, horaFinal, rotuloTamanho, textoDuracao, urlGoogleAgenda } from "@/lib/agenda/regras";
+import { bloqueioDoDia, dataBr, descricaoBloqueio, enderecoDoImovel, horaFinal, rotuloTamanho, textoDuracao, urlGoogleAgenda } from "@/lib/agenda/regras";
 import { prisma } from "@/lib/prisma";
 import { requirePortalSession } from "@/lib/portal-auth";
 import { formatDataCalendario, formatDataHora, hojeInputDate, hojePortoVelho } from "@/lib/format";
@@ -17,7 +17,7 @@ import { BotaoSubmit } from "@/components/botao-submit";
 import { ocorrenciasNoIntervalo } from "@/lib/eventos/ocorrencias";
 import { aniversariantesClientes, coberturaDatasNascimento, tituloAniversario } from "@/lib/aniversarios";
 import { podeVerEvento } from "@/lib/eventos/opcoes";
-import { criarSolicitacaoAgendaAction, cancelarSolicitacaoAgendaCorretorAction, reagendarSolicitacaoAgendaCorretorAction } from "./actions";
+import { criarSolicitacaoAgendaAction, cancelarSolicitacaoAgendaCorretorAction, reagendarSolicitacaoAgendaCorretorAction, cienteNaAgendaAction } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -153,7 +153,10 @@ export default async function PortalAgendaPage({
     (await prisma.clientes.findMany({ where: { id: { in: [...new Set(atividadesClientes.map((a) => a.cliente_id))] } }, select: { id: true, nome: true } })).map((c) => [c.id, c.nome])
   );
 
-  const [personalizadas, bloqueios] = await Promise.all([atividadesVisiveis(session.parceiroId, de, ate), bloqueiosAtivos()]);
+  const [personalizadas, bloqueios, novidades] = await Promise.all([atividadesVisiveis(session.parceiroId, de, ate), bloqueiosAtivos(), novidadesDaAgenda(session.parceiroId)]);
+  const quemMarcou = new Map(
+    (await prisma.parceiros.findMany({ where: { id: { in: [...new Set(novidades.map((a) => a.criado_por))] } }, select: { id: true, nome: true } })).map((p) => [p.id, p.nome.split(" ")[0]])
+  );
   const diasDoPeriodo: string[] = [];
   for (let t = de.getTime(); t < ate.getTime(); t += 86_400_000) diasDoPeriodo.push(ymdUtc(new Date(t)));
 
@@ -274,6 +277,61 @@ export default async function PortalAgendaPage({
           você) e os aniversários dos seus clientes. Busque por dia, mês ou ano. Pra marcar algo novo, use "Solicitar atividade" abaixo — o setor
           responde e confirma o horário.
         </p>
+
+        {novidades.length > 0 && (
+          <div className="border border-primary/40 bg-primary/5 rounded-xl p-3 mb-4">
+            <div className="flex items-center justify-between gap-2 flex-wrap mb-2">
+              <div className="text-sm font-bold text-gray-900">
+                🔔 Você foi marcado em {novidades.length === 1 ? "uma atividade" : `${novidades.length} atividades`}
+              </div>
+              {novidades.length > 1 && (
+                <form action={cienteNaAgendaAction}>
+                  <BotaoSubmit className="text-[11px] underline text-gray-500" carregandoTexto="Salvando...">
+                    Ciente de todas
+                  </BotaoSubmit>
+                </form>
+              )}
+            </div>
+            <div className="flex flex-col gap-2">
+              {novidades.map((a) => {
+                const ymd = ymdUtc(a.data);
+                const final = horaFinal(a.hora, a.duracao_min);
+                return (
+                  <div key={a.id} className="bg-white border border-gray-200 rounded-lg px-3 py-2 flex items-start justify-between gap-3 flex-wrap">
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-gray-800">{a.titulo}</div>
+                      <div className="text-[11px] text-gray-600">
+                        {a.tipo === "lembrete" ? "Lembrete" : "Atividade"} · {dataBr(ymd)}
+                        {a.hora ? ` às ${a.hora}${final ? ` (até ${final})` : ""}` : ""}
+                        {a.local ? ` · ${a.local}` : ""} · marcado por {quemMarcou.get(a.criado_por) ?? "o administrativo"}
+                      </div>
+                      {a.descricao && <div className="text-[11px] text-gray-500 whitespace-pre-line">{a.descricao}</div>}
+                      <div className="flex gap-3 mt-1">
+                        <Link href={`/portal/agenda?ano=${ymd.slice(0, 4)}&mes=${Number(ymd.slice(5, 7))}&dia=${Number(ymd.slice(8, 10))}`} className="text-[11px] text-primary underline">
+                          Ver no dia
+                        </Link>
+                        <a
+                          href={urlGoogleAgenda({ titulo: a.titulo, data: ymd, hora: a.hora, duracaoMin: a.duracao_min, descricao: a.descricao, local: a.local })}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-[11px] text-primary underline"
+                        >
+                          Adicionar ao Google Agenda
+                        </a>
+                      </div>
+                    </div>
+                    <form action={cienteNaAgendaAction}>
+                      <input type="hidden" name="atividadeId" value={a.id} />
+                      <BotaoSubmit className="text-xs bg-primary text-white rounded-lg px-3 py-1.5 font-semibold" carregandoTexto="Salvando...">
+                        Ciente
+                      </BotaoSubmit>
+                    </form>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {parametros.erro && <div className="text-xs rounded-lg px-3 py-2 border bg-red-50 border-red-200 text-red-700 mb-3">{parametros.erro}</div>}
         {parametros.ok && <div className="text-xs rounded-lg px-3 py-2 border bg-green-50 border-green-200 text-green-700 mb-3">Pedido enviado. O marketing vai responder e confirmar o horário.</div>}

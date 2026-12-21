@@ -2638,6 +2638,7 @@ model agenda_atividades {
 model agenda_participantes {
   atividade_id String            @db.Uuid
   parceiro_id  String            @db.Uuid
+  visto_em     DateTime?         @db.Timestamptz(6)
   atividade    agenda_atividades @relation(fields: [atividade_id], references: [id], onDelete: Cascade)
 
   @@id([atividade_id, parceiro_id])

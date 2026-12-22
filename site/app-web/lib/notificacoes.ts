@@ -7,6 +7,8 @@ import { proximaOcorrencia } from "@/lib/eventos/ocorrencias";
 import { podeVerEvento } from "@/lib/eventos/opcoes";
 import { avisosDeDistratoParaAdm, avisosDeDistratoParaCorretor } from "@/lib/transacoes/distrato";
 import { avisosDaAgendaNoPortal, lembretesDaAgenda } from "@/lib/agenda/lembretes";
+import { assinaturasParadas } from "@/lib/contratos/pendencias";
+import { duracao } from "@/lib/contratos/indicadores";
 
 // Sino de notificações do administrativo (Topbar) — pedido do usuário em
 // 08/08/2026. Junta tudo que precisa de atenção em um lugar só, sem
@@ -347,6 +349,19 @@ export async function obterNotificacoes(isAdm: boolean, parceiroId: string | nul
       const item = lembreteDeEvento(ev, hoje, `/eventos/${ev.id}`);
       if (item) itens.push(item);
     }
+  }
+
+  // Contrato enviado para assinatura e parado (pega e-mail errado). O id muda quando fica urgente ou alguém assina,
+  // então um aviso dispensado volta se a situação mudar. Uma falha aqui nunca derruba o sino.
+  for (const a of await assinaturasParadas().catch(() => [])) {
+    itens.push({
+      id: `assinatura-${a.id}-${a.faltam.length}-${a.urgente ? "u" : "a"}`,
+      titulo: `${a.recusa ? "Assinatura recusada" : "Falta assinar"} — ${a.codigo}`,
+      detalhe: `Há ${duracao(a.esperaMs)}: ${a.faltam.map((f) => `${f.nome.split(" ")[0]} (${f.destino})`).join(", ")}`,
+      href: a.href,
+      data: a.enviadoEm,
+      urgente: a.urgente
+    });
   }
 
   // Pedidos de distrato do corretor (e o financiamento ligado à venda). Uma falha aqui nunca derruba o sino.

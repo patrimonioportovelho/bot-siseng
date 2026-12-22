@@ -9,7 +9,7 @@ import { concluirDoDocumento, diaDe } from "@/lib/gestoes/conclusao";
 import { registrarNaTransacao } from "@/lib/transacoes/contrato-assinado";
 import type { SignatarioGestao } from "@/lib/gestoes/assinatura-tipos";
 import { ErroClicksign, clicksign, clicksignConfigurado, enderecoDeArquivoConfiavel } from "@/lib/clicksign/api";
-import { cpfFormatado, problemasDoEnvio, telefoneClicksign, QUALIFICACOES, type Signatario, type SignatarioForm } from "@/lib/contratos/signatarios";
+import { cpfFormatado, problemasDoEnvio, telefoneClicksign, QUALIFICACOES, acharSignatario, type Marca, type Signatario, type SignatarioForm } from "@/lib/contratos/signatarios";
 
 type Resp<T = object> = ({ ok: true } & T) | { ok: false; erro: string };
 
@@ -162,25 +162,24 @@ export async function cancelarEnvio(ator: Ator, contratoId: string, motivo: stri
 // ---------------------------------------------------------------------------------------------------------
 // Situação: o que a Clicksign conta (webhook ou consulta)
 // ---------------------------------------------------------------------------------------------------------
-type Marca = { id?: string; email?: string; assinou?: string; recusou?: string };
-
-// quem assina fora da Clicksign (só nos documentos de gestão) nunca é marcado por um aviso dela
-const mesmaPessoa = (s: SignatarioGestao, m: Marca) => !s.fora && ((!!m.id && s.signer_id === m.id) || (!!m.email && s.email.trim().toLowerCase() === m.email.trim().toLowerCase()));
-
 // Anota assinatura/recusa de cada pessoa. A linha é travada: dois avisos ao mesmo tempo não se sobrescrevem.
 async function anotar(assinaturaId: string, contratoId: string, marcas: Marca[]) {
   if (!marcas.length) return;
   await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`select id from contratos_cv_assinaturas where id = ${assinaturaId}::uuid for update`;
     const a = await tx.contratos_cv_assinaturas.findUnique({ where: { id: assinaturaId }, select: { signatarios: true } });
-    const lista = (a?.signatarios ?? []) as Signatario[];
+    const lista = (a?.signatarios ?? []) as unknown as SignatarioGestao[];
     const novos: { tipo: string; nome: string; detalhe: Record<string, unknown> }[] = [];
     for (const m of marcas) {
-      const s = lista.find((x) => mesmaPessoa(x, m));
+      const s = acharSignatario(lista, m);
       if (!s) continue;
       if (m.assinou && !s.assinado_em) {
         s.assinado_em = m.assinou;
-        novos.push({ tipo: "assinou", nome: s.nome, detalhe: { signatario: s.nome, papel: s.papel } });
+        // assinou por um endereço diferente do enviado: foi corrigido no painel da Clicksign
+        const novoEmail = s.canal === "email" && m.email && m.email.trim().toLowerCase() !== s.email.trim().toLowerCase() ? m.email.trim() : null;
+        const corrigido = novoEmail ? { email_anterior: s.email, email_usado: novoEmail } : {};
+        if (novoEmail) s.email = novoEmail;
+        novos.push({ tipo: "assinou", nome: s.nome, detalhe: { signatario: s.nome, papel: s.papel, ...corrigido } });
       }
       if (m.recusou && !s.recusou) {
         s.recusou = m.recusou;
@@ -195,10 +194,12 @@ async function anotar(assinaturaId: string, contratoId: string, marcas: Marca[])
 
 function marcaDoEvento(nome: string, dados: unknown, quando: string): Marca | null {
   if (nome !== "sign" && nome !== "refusal") return null;
-  const d = (dados ?? {}) as { signer?: { key?: string; email?: string }; signers?: { key?: string; email?: string }[]; refusal?: { comment?: string; reasons?: string[] } };
+  type Quem = { key?: string; email?: string; name?: string };
+  const d = (dados ?? {}) as { signer?: Quem; signers?: Quem[]; refusal?: { comment?: string; reasons?: string[] } };
   const s = d.signer ?? d.signers?.[0];
   if (!s) return null;
-  return nome === "sign" ? { id: s.key, email: s.email, assinou: quando } : { id: s.key, email: s.email, recusou: d.refusal?.comment || d.refusal?.reasons?.join(", ") || "recusou assinar" };
+  const quem = { id: s.key, email: s.email, nome: s.name };
+  return nome === "sign" ? { ...quem, assinou: quando } : { ...quem, recusou: d.refusal?.comment || d.refusal?.reasons?.join(", ") || "recusou assinar" };
 }
 
 // endereço do PDF assinado, onde quer que venha na resposta
@@ -245,7 +246,7 @@ async function finalizar(assinaturaId: string, contratoId: string, url: string, 
     }
     const semConfirmacao = (a.signatarios as Signatario[]).filter((s) => !s.assinado_em).map((s) => s.nome);
     const data = hojePortoVelho(quando);
-    await tx.contratos_cv_assinaturas.update({ where: { id: a.id }, data: { status: "assinado", finalizado_em: quando, pdf_assinado_caminho: caminho, pdf_assinado_sha256: hash, aviso: null, updated_at: new Date() } });
+    await tx.contratos_cv_assinaturas.update({ where: { id: a.id }, data: { status: "assinado", finalizado_em: quando, pdf_assinado_caminho: caminho, pdf_assinado_sha256: hash, aviso: semConfirmacao.length ? `Finalizado na Clicksign sem registro de assinatura de: ${semConfirmacao.join(", ")}. Confira o PDF assinado.` : null, updated_at: new Date() } });
     await tx.contratos_cv.update({ where: { id: contratoId }, data: { status: "assinado", assinado_em: new Date(`${data}T00:00:00.000Z`), assinado_obs: "Assinado pela Clicksign", updated_at: new Date() } });
     await novoEvento(tx, contratoId, null, "assinado_clicksign", { data, versao: a.versao_numero, pdf_sha256: hash, ...(semConfirmacao.length ? { sem_confirmacao_individual: semConfirmacao } : {}) });
     if (dono?.transacao_id) await registrarNaTransacao(tx, dono.transacao_id, null, { evento: "assinado", data });

@@ -65,3 +65,24 @@ export function incluirImobiliaria(lista: SignatarioForm[], representante: Signa
   if (i < 0) return [...lista, representante];
   return lista.map((s, k) => (k === i ? { ...s, papel: `${s.papel} e ${representante.papel}` } : s));
 }
+
+// ---------------------------------------------------------------------------------------------------------
+// Reconhecer quem a Clicksign está citando num aviso
+// ---------------------------------------------------------------------------------------------------------
+export type Marca = { id?: string; email?: string; nome?: string; assinou?: string; recusou?: string };
+
+const chaveNome = (v: string) => v.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+
+// Pelo código ou pelo e-mail. Quando o e-mail é trocado no painel da Clicksign (endereço errado que voltou), os dois
+// deixam de bater: aí vale o nome, e só se uma única pessoa ainda sem assinar tiver aquele nome.
+// Quem assina fora da Clicksign (documentos de gestão) nunca é marcado por um aviso dela.
+export function acharSignatario<T extends Signatario & { fora?: boolean }>(lista: T[], m: Marca): T | undefined {
+  const naClicksign = lista.filter((s) => !s.fora);
+  const email = m.email?.trim().toLowerCase();
+  const direto = naClicksign.find((s) => (!!m.id && s.signer_id === m.id) || (!!email && s.email.trim().toLowerCase() === email));
+  if (direto) return direto;
+  const nome = chaveNome(m.nome ?? "");
+  if (!nome) return undefined;
+  const pendentes = naClicksign.filter((s) => !s.assinado_em && chaveNome(s.nome) === nome);
+  return pendentes.length === 1 ? pendentes[0] : undefined;
+}

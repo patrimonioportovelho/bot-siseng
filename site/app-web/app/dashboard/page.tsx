@@ -8,6 +8,7 @@ import { GraficoPizza } from "@/components/grafico-pizza";
 import { DashboardSaude } from "@/components/dashboard-saude";
 import { DashboardContratos } from "@/components/dashboard-contratos";
 import { DashboardGestoesDocs } from "@/components/dashboard-gestoes-docs";
+import { DashboardAssinaturasPendentes } from "@/components/dashboard-assinaturas-pendentes";
 import { prisma } from "@/lib/prisma";
 import {
   formatMoeda,
@@ -1013,6 +1014,8 @@ export default async function DashboardPage({
           )}
         </div>
       )}
+
+      <DashboardAssinaturasPendentes />
 
       {(locacoesVencidas > 0 || solicitacoesPendentes > 0 || distratosPendentes > 0) && (
         <div className="flex flex-col gap-2 mb-4">

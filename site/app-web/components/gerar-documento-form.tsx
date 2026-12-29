@@ -9,7 +9,6 @@ const MODELOS: { valor: TipoDocumento; label: string }[] = [
   { valor: "contrato_locacao_sem_administracao", label: "Contrato de locação (sem administração)" },
   { valor: "contrato_compra_venda", label: "Contrato de compra e venda" },
   { valor: "carta_preferencia", label: "Carta de preferência" },
-  { valor: "contrato_administracao", label: "Contrato de administração" },
   { valor: "contrato_associacao_corretor", label: "Contrato de associação do corretor" },
   { valor: "contrato_associacao_corretor_estagiario", label: "Contrato de associação de estagiário" },
   { valor: "termo_entrega_chaves", label: "Termo de entrega de chaves" },
@@ -21,7 +20,7 @@ const MODELOS: { valor: TipoDocumento; label: string }[] = [
   { valor: "proposta_compra_venda", label: "Proposta de compra e venda" }
 ];
 
-const DICA_BUSCA: Record<TipoDocumento, string> = {
+const DICA_BUSCA: Partial<Record<TipoDocumento, string>> = {
   contrato_locacao:
     "Busque pelo Id, endereço do imóvel ou nome do proprietário/interessado — só aparece quem está em Elaboração de Contrato de Locação",
   contrato_locacao_sem_administracao:
@@ -29,8 +28,6 @@ const DICA_BUSCA: Record<TipoDocumento, string> = {
   contrato_compra_venda:
     "Busque pelo Id, endereço do imóvel ou nome do proprietário/interessado — só aparece quem está em Elaboração de Contrato de Compra e Venda",
   carta_preferencia: "Busque pelo endereço do imóvel ou nome do proprietário",
-  contrato_administracao:
-    "Busque pelo Id, inscrição do imóvel, endereço ou nome do proprietário — só aparece quem está em Captação",
   contrato_associacao_corretor: "Busque pelo nome do corretor",
   contrato_associacao_corretor_estagiario: "Busque pelo nome do corretor estagiário",
   termo_entrega_chaves: "Busque pela chave da transação ou endereço do imóvel",

@@ -40,12 +40,13 @@ export function paradas(envios: Envio[], agora = new Date()): AssinaturaParada[]
 export async function assinaturasParadas(): Promise<AssinaturaParada[]> {
   const envios = await prisma.contratos_cv_assinaturas.findMany({ where: { status: "enviado" }, select: { id: true, contrato_id: true, criado_em: true, signatarios: true }, take: 100 });
   if (!envios.length) return [];
-  const contratos = await prisma.contratos_cv.findMany({ where: { id: { in: envios.map((e) => e.contrato_id) } }, select: { id: true, transacao_id: true, gestao_id: true, parceiro_id: true } });
-  const de = <K extends "transacao_id" | "gestao_id" | "parceiro_id">(campo: K) => contratos.map((c) => c[campo]).filter((x): x is string => !!x);
-  const [transacoes, gestoes, parceiros] = await Promise.all([
+  const contratos = await prisma.contratos_cv.findMany({ where: { id: { in: envios.map((e) => e.contrato_id) } }, select: { id: true, transacao_id: true, gestao_id: true, parceiro_id: true, adm_imovel_id: true } });
+  const de = <K extends "transacao_id" | "gestao_id" | "parceiro_id" | "adm_imovel_id">(campo: K) => contratos.map((c) => c[campo]).filter((x): x is string => !!x);
+  const [transacoes, gestoes, parceiros, administracoes] = await Promise.all([
     prisma.transacoes.findMany({ where: { id: { in: de("transacao_id") }, excluido: false }, select: { id: true, id_legado: true } }),
     prisma.gestoes.findMany({ where: { id: { in: de("gestao_id") }, excluido: false }, select: { id: true, id_legado: true, clientes: { select: { nome: true } } } }),
-    prisma.parceiros.findMany({ where: { id: { in: de("parceiro_id") } }, select: { id: true, nome: true } })
+    prisma.parceiros.findMany({ where: { id: { in: de("parceiro_id") } }, select: { id: true, nome: true } }),
+    prisma.adm_imoveis.findMany({ where: { id: { in: de("adm_imovel_id") }, excluido: false }, select: { id: true, id_legado: true, clientes: { select: { nome: true } } } })
   ]);
 
   // documento de cadastro excluído não vira aviso
@@ -55,6 +56,8 @@ export async function assinaturasParadas(): Promise<AssinaturaParada[]> {
     if (t) return { codigo: t.id_legado ?? "Transação", href: `/transacoes/${t.id}` };
     const g = gestoes.find((x) => x.id === c?.gestao_id);
     if (g) return { codigo: g.id_legado ?? `Gestão de ${g.clientes?.nome ?? "cliente"}`, href: `/gestoes/${g.id}` };
+    const a = administracoes.find((x) => x.id === c?.adm_imovel_id);
+    if (a) return { codigo: a.id_legado ?? `Administração de ${a.clientes?.nome ?? "cliente"}`, href: `/administracoes/${a.id}?aba=contrato` };
     const p = parceiros.find((x) => x.id === c?.parceiro_id);
     if (p) return { codigo: p.nome, href: `/parceiros/${p.id}?aba=contrato` };
     return null;

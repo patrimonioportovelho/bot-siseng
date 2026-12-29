@@ -70,6 +70,7 @@ function detalhe(d: Record<string, unknown>): string {
   if (Array.isArray(d.trechos) && d.trechos.length) partes.push(`alterou: ${d.trechos.slice(0, 6).join(", ")}`);
   if (typeof d.vence === "string") partes.push(`vence em ${dia(d.vence)}`);
   if (d.moveu_para) partes.push("card foi para Gestão Ativa");
+  if (typeof d.status_novo === "string") partes.push(`status passou para ${d.status_novo}`);
   return partes.join(" · ");
 }
 
@@ -123,6 +124,7 @@ export function GestaoDocumento({ area, gestaoId, dados, podeEditar, abrirEditor
   const assinatura = dados.assinatura;
   const distrato = dados.modo === "distrato";
   const associacao = dados.modo === "associacao" || distrato;
+  const administracao = dados.modo === "administracao";
   const ficha = dados.modelo === "ficha_captacao";
   const emEdicao = status === "em_edicao";
 
@@ -189,7 +191,7 @@ export function GestaoDocumento({ area, gestaoId, dados, podeEditar, abrirEditor
       {status === "assinado" && (
         <div className="text-xs bg-green-50 border border-green-200 rounded-lg p-3 text-green-900">
           Assinado em <strong>{dados.assinadoEm ? dia(dados.assinadoEm) : "—"}</strong>
-          {dados.assinadoObs ? ` (${dados.assinadoObs})` : ""}. {associacao ? null : dados.vence ? <>Prazo de {dados.prazoDias} dias, vence em <strong>{dia(dados.vence)}</strong> (já está na agenda).</> : "Sem prazo informado, então não há vencimento na agenda."}
+          {dados.assinadoObs ? ` (${dados.assinadoObs})` : ""}. {associacao || administracao ? null : dados.vence ? <>Prazo de {dados.prazoDias} dias, vence em <strong>{dia(dados.vence)}</strong> (já está na agenda).</> : "Sem prazo informado, então não há vencimento na agenda."}
         </div>
       )}
 
@@ -399,7 +401,7 @@ export function GestaoDocumento({ area, gestaoId, dados, podeEditar, abrirEditor
         <Envio
           lista={envio}
           mudar={setEnvio}
-          modo={distrato ? "distrato" : associacao ? "associacao" : ficha ? "ficha" : "gestao"}
+          modo={distrato ? "distrato" : associacao ? "associacao" : administracao ? "administracao" : ficha ? "ficha" : "gestao"}
           representantes={dados.representantes ?? []}
           teste={dados.clicksign.teste}
           configurado={dados.clicksign.configurado}
@@ -418,6 +420,7 @@ export function GestaoDocumento({ area, gestaoId, dados, podeEditar, abrirEditor
           A={A}
           associacao={associacao}
           distrato={distrato}
+          administracao={administracao}
           alvo={baixa}
           fechar={() => setBaixa(null)}
           concluir={async (b) => {
@@ -485,7 +488,7 @@ function Envio({
 }: {
   lista: SignatarioGestaoForm[];
   mudar: (l: SignatarioGestaoForm[]) => void;
-  modo: "ficha" | "gestao" | "associacao" | "distrato";
+  modo: "ficha" | "gestao" | "associacao" | "distrato" | "administracao";
   representantes: SignatarioGestaoForm[];
   teste: boolean;
   configurado: boolean;
@@ -503,7 +506,7 @@ function Envio({
         <div className="px-5 py-3 border-b border-gray-200">
           <h4 className="text-base font-bold text-gray-900">Enviar para assinatura</h4>
           <p className="text-[11px] text-gray-500">
-            {modo === "ficha" ? "Na ficha de captação assinam só os proprietários." : modo === "distrato" ? "No distrato assinam o associado e a JV. Quando todos assinarem, o cadastro passa para Inativo." : modo === "associacao" ? "No contrato de associação assinam o corretor e a JV, e o texto prevê duas testemunhas." : "No contrato de gestão a JV sempre assina como contratada."} Confira os dados: o convite sai direto para cada pessoa.
+            {modo === "ficha" ? "Na ficha de captação assinam só os proprietários." : modo === "distrato" ? "No distrato assinam o associado e a JV. Quando todos assinarem, o cadastro passa para Inativo." : modo === "associacao" ? "No contrato de associação assinam o corretor e a JV, e o texto prevê duas testemunhas." : modo === "administracao" ? "No contrato de administração assinam o(s) proprietário(s) e a JV como administradora; o texto prevê duas testemunhas. Quando todos assinarem, o que estiver em Captação passa para Ativo." : "No contrato de gestão a JV sempre assina como contratada."} Confira os dados: o convite sai direto para cada pessoa.
             {teste && " (Ambiente de testes da Clicksign.)"}
           </p>
         </div>
@@ -560,8 +563,8 @@ function Envio({
           ))}
           <div className="flex gap-2 flex-wrap">
             {modo !== "associacao" && modo !== "distrato" && (
-              <button type="button" className={BTN_NEUTRO} onClick={() => incluir(ficha ? "Proprietário(a)" : "Contratante", "sign")}>
-                + {ficha ? "Proprietário" : "Contratante"}
+              <button type="button" className={BTN_NEUTRO} onClick={() => incluir(ficha || modo === "administracao" ? "Proprietário(a)" : "Contratante", "sign")}>
+                + {ficha || modo === "administracao" ? "Proprietário" : "Contratante"}
               </button>
             )}
             {!ficha && modo !== "distrato" && (
@@ -588,7 +591,7 @@ function Envio({
   );
 }
 
-function ModalBaixa({ A, associacao, distrato, alvo, fechar, concluir }: { A: AcoesDocumento; associacao: boolean; distrato: boolean; alvo: BaixaAberta; fechar: () => void; concluir: (b: Baixa) => Promise<Resposta> }) {
+function ModalBaixa({ A, associacao, distrato, administracao, alvo, fechar, concluir }: { A: AcoesDocumento; associacao: boolean; distrato: boolean; administracao: boolean; alvo: BaixaAberta; fechar: () => void; concluir: (b: Baixa) => Promise<Resposta> }) {
   const [como, setComo] = useState<FormaFora>("gov");
   const [data, setData] = useState("");
   const [arquivo, setArquivo] = useState<File | null>(null);
@@ -623,6 +626,8 @@ function ModalBaixa({ A, associacao, distrato, alvo, fechar, concluir }: { A: Ac
               ? "Use quando todos já assinaram sem a Clicksign. O distrato fica registrado como assinado e o cadastro passa para Inativo."
               : associacao
               ? "Use quando todos já assinaram sem a Clicksign. O contrato fica registrado como assinado na data informada."
+              : administracao
+              ? "Use quando todos já assinaram sem a Clicksign. A data vai para a administração e o que estiver em Captação passa para Ativo."
               : "Use quando todos já assinaram sem a Clicksign. O prazo passa a contar da data informada e o card vai para Gestão Ativa do Imóvel."
             : "A pessoa sai do envio da Clicksign (se ainda não assinou) e fica registrada como assinada pela forma informada."}
         </p>

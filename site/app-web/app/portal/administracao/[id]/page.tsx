@@ -5,9 +5,18 @@ import { PortalHeader } from "@/components/portal-header";
 import { AdministracaoEtiqueta } from "@/components/administracao-etiqueta";
 import { Secao } from "@/components/etiqueta-campos";
 import { prisma } from "@/lib/prisma";
+import { situacaoDoContrato } from "@/lib/administracoes/contrato";
 import { formatMoeda, formatDataCalendario } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
+
+const SITUACAO: Record<string, string> = {
+  sem_documento: "Ainda não preparado",
+  em_edicao: "Em preparação pelo administrativo",
+  definitivo: "Pronto para assinatura",
+  em_assinatura: "Aguardando assinaturas",
+  assinado: "Assinado"
+};
 
 // Etiqueta da administração no portal: a mesma do administrativo, só para leitura. Só abre o que é do corretor.
 export default async function PortalAdministracaoEtiquetaPage({ params }: { params: Promise<{ id: string }> }) {
@@ -43,6 +52,7 @@ export default async function PortalAdministracaoEtiquetaPage({ params }: { para
     }
   });
 
+  const contrato = await situacaoDoContrato(id);
   const nomes = (a.imoveis?.imoveis_proprietarios ?? []).map((p) => p.clientes.nome).join(", ");
   const endereco = a.imoveis?.endereco ?? "Imóvel sem endereço";
 
@@ -64,6 +74,24 @@ export default async function PortalAdministracaoEtiquetaPage({ params }: { para
           proprietarios={nomes}
           proprietariosNomes={nomes}
           corretor={a.parceiros?.nome ?? null}
+          contrato={
+            <Secao titulo="Contrato de administração" subtitulo="Situação da assinatura">
+              <p className="text-xs text-gray-800">
+                <strong>{SITUACAO[contrato.status] ?? contrato.status}</strong>
+                {contrato.assinadoEm ? ` em ${formatDataCalendario(new Date(`${contrato.assinadoEm}T00:00:00Z`))}` : ""}
+              </p>
+              <div className="flex flex-col gap-1.5">
+                {contrato.signatarios.map((s, i) => (
+                  <div key={i} className="bg-gray-50 rounded-lg px-3 py-2 flex items-center justify-between gap-3 flex-wrap text-xs">
+                    <span className="text-gray-800">
+                      {s.nome} <span className="text-gray-500">· {s.papel}</span>
+                    </span>
+                    <span className={s.assinadoEm ? "text-green-700" : s.recusou ? "text-red-700" : "text-gray-500"}>{s.assinadoEm ? "✓ assinou" : s.recusou ? "recusou" : "aguardando"}</span>
+                  </div>
+                ))}
+              </div>
+            </Secao>
+          }
           totalLocacoes={transacoes.length}
           locacoes={
             <Secao titulo="Transações de locação" subtitulo="Locatários deste imóvel">

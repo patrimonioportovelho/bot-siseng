@@ -1,7 +1,7 @@
-// Assinatura da ficha, do contrato de gestão e do contrato de associação do corretor: Clicksign, gov.br, certificado ou
-// papel — inclusive misturado. Na ficha só o(s) proprietário(s) assinam. No contrato de gestão e no de associação a
+// Assinatura da ficha, do contrato de gestão, do contrato de associação do corretor e do contrato de administração:
+// Clicksign, gov.br, certificado ou papel — inclusive misturado. Na ficha só o(s) proprietário(s) assinam. Nos demais a
 // imobiliária (JV) sempre assina.
-// Quem chama diz qual é o documento pelo id da gestão (ficha e contrato de gestão) ou pelo id do documento (associação).
+// Quem chama diz qual é o documento pelo id da gestão (ficha e contrato de gestão) ou pelo id do documento (os outros).
 import { randomUUID } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import { baixarDocumentoGerado, baixarDocumentoPortal, criarUrlAssinadaDocumentoGerado, subirDocumentoGerado } from "@/lib/supabase-admin";
@@ -74,7 +74,19 @@ export async function sugeridosDoParceiro(parceiroId: string): Promise<Signatari
   return rep ? incluirImobiliaria(lista, { ...rep, papel: "Imobiliária (JV Imobiliária)" }) : lista;
 }
 
-// A JV sempre assina o contrato de gestão e o de associação, mesmo que a tela mande a lista sem ela.
+// quem assina o contrato de administração: o(s) proprietário(s) do imóvel e a JV (administradora)
+export async function sugeridosDaAdministracao(admImovelId: string): Promise<SignatarioForm[]> {
+  const a = await prisma.adm_imoveis.findUnique({
+    where: { id: admImovelId },
+    select: { imoveis: { select: { imoveis_proprietarios: { orderBy: { ordem: "asc" }, select: { clientes: { select: PESSOA } } } } } }
+  });
+  if (!a) return [];
+  const lista = a.imoveis.imoveis_proprietarios.map((v) => paraAssinar(v.clientes, "Proprietário(a)", "sign"));
+  const rep = await representante();
+  return rep ? incluirImobiliaria(lista, { ...rep, papel: "Administradora (JV Imobiliária)" }) : lista;
+}
+
+// A JV sempre assina o contrato de gestão, o de associação e o de administração, mesmo que a tela mande a lista sem ela.
 async function comImobiliaria(modelo: string, lista: SignatarioGestaoForm[]): Promise<SignatarioGestaoForm[]> {
   if (modelo === "contrato_associacao_corretor" || modelo === "contrato_associacao_corretor_estagiario" || modelo.startsWith("distrato_associacao")) {
     const rep = await representante();
@@ -84,7 +96,7 @@ async function comImobiliaria(modelo: string, lista: SignatarioGestaoForm[]): Pr
     const igual = (x: SignatarioForm) => (!!rep.email && x.email.trim().toLowerCase() === rep.email.trim().toLowerCase()) || (!!rep.cpf && x.cpf.replace(/\D/g, "") === rep.cpf.replace(/\D/g, ""));
     return lista.some(igual) ? lista : [...lista, { ...rep, papel: "Imobiliária (JV Imobiliária)" }];
   }
-  if (modelo !== "contrato_gestao") return lista;
+  if (modelo !== "contrato_gestao" && modelo !== "contrato_administracao") return lista;
   if (lista.some((x) => x.papel.includes("JV"))) return lista;
   const rep = await representante();
   if (!rep) return lista;
@@ -126,6 +138,9 @@ export async function enviarGestaoParaAssinatura(ator: Ator, ref: string, entrad
   if (c.parceiro_id) {
     const p = await prisma.parceiros.findUnique({ where: { id: c.parceiro_id }, select: { nome: true } });
     nome = `${c.modelo.startsWith("distrato_associacao") ? "Distrato de associação" : c.modelo === "contrato_associacao_corretor_estagiario" ? "Contrato de associação (estagiário)" : "Contrato de associação"} ${p?.nome ?? c.parceiro_id.slice(0, 8).toUpperCase()}`;
+  } else if (c.adm_imovel_id) {
+    const adm = await prisma.adm_imoveis.findUnique({ where: { id: c.adm_imovel_id }, select: { id_legado: true } });
+    nome = `Contrato de administração ${adm?.id_legado ?? c.adm_imovel_id.slice(0, 8).toUpperCase()}`;
   } else {
     const g = await prisma.gestoes.findUnique({ where: { id: c.gestao_id ?? "" }, select: { id_legado: true } });
     const identificador = g?.id_legado ?? ref.slice(0, 8).toUpperCase();
@@ -200,12 +215,12 @@ export async function baixaTotal(ator: Ator, contratoId: string, b: Baixa): Prom
   const problema = problemaDaBaixa(b);
   if (problema) return { ok: false, erro: problema };
   const c = await prisma.contratos_cv.findUnique({ where: { id: contratoId } });
-  if (!c || (!c.gestao_id && !c.parceiro_id)) return { ok: false, erro: "Documento não encontrado." };
+  if (!c || (!c.gestao_id && !c.parceiro_id && !c.adm_imovel_id)) return { ok: false, erro: "Documento não encontrado." };
   if (c.status === "em_assinatura") return { ok: false, erro: "Há um envio em andamento: dê a baixa de cada pessoa na lista, ou cancele o envio." };
   if (c.status === "assinado") return { ok: false, erro: "Este documento já está assinado." };
   const guardado = await guardarComprovante(c.id, b.caminho);
   if (!guardado) return { ok: false, erro: "Não consegui ler o anexo. Envie o documento assinado em PDF, JPG ou PNG." };
-  const sugeridos = c.gestao_id ? await sugeridosDaGestao(c.gestao_id) : await sugeridosDoParceiro(c.parceiro_id!);
+  const sugeridos = c.gestao_id ? await sugeridosDaGestao(c.gestao_id) : c.adm_imovel_id ? await sugeridosDaAdministracao(c.adm_imovel_id) : await sugeridosDoParceiro(c.parceiro_id!);
   const signatarios: SignatarioGestao[] = sugeridos.map((s) => ({ ...s, fora: true, como: b.como, assinado_em: b.data, comprovante: guardado.caminho, baixa_por: ator.nome, recusou: null }));
   await prisma.$transaction(async (tx) => {
     await tx.contratos_cv_assinaturas.create({

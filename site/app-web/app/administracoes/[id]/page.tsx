@@ -3,6 +3,9 @@ import { notFound } from "next/navigation";
 import { Topbar } from "@/components/topbar";
 import { prisma } from "@/lib/prisma";
 import { getAdminSession } from "@/lib/auth";
+import { acessosDaSessao, nivelEmModulos } from "@/lib/acessos";
+import { ContratoAdministracao } from "@/components/contrato-administracao";
+import { carregarDocumentoAdministracao, faltasDaAdministracao } from "@/lib/administracoes/contrato";
 import { AdministracaoForm } from "@/components/administracao-form";
 import { StatusTransacaoSelect } from "@/components/status-transacao-select";
 import { FUNCOES_CAPTADOR } from "@/lib/administracoes/opcoes";
@@ -89,6 +92,8 @@ export default async function AdministracaoDetalhePage({
     include: { categorias_financeiras: { select: { nome: true } }, parceiros: { select: { nome: true } } }
   });
   const historico = await historicoDaAdministracao(id, movimentacoes.map((m) => m.id));
+  const [contrato, faltas] = await Promise.all([carregarDocumentoAdministracao(id), faltasDaAdministracao(id)]);
+  const podeEditar = !!session && !administracao.excluido && nivelEmModulos(acessosDaSessao(session), ["administracoes"]) === "editar";
 
   const proprietariosImovel = administracao.imoveis?.imoveis_proprietarios.map((v) => v.clientes) ?? [];
   const endereco = administracao.imoveis?.endereco ?? "Imóvel sem endereço";
@@ -167,6 +172,7 @@ export default async function AdministracaoDetalhePage({
         proprietariosNomes={nomesProprietarios}
         corretor={administracao.parceiros?.nome ?? null}
         pasta={administracao.pasta_url}
+        contrato={<ContratoAdministracao admId={administracao.id} dados={contrato} podeEditar={podeEditar} faltas={faltas} />}
         totalLocacoes={transacoes.length}
         locacoes={
           <Secao titulo="Transações de locação" subtitulo="Locatários deste imóvel; o status muda aqui mesmo">

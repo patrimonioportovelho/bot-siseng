@@ -162,8 +162,9 @@ export async function linkDoCliente(ator: Ator, gestaoId: string): Promise<Resp<
 }
 
 export type GestaoDocTela = {
-  // "associacao" = contrato de associação do corretor (documento do parceiro, sem prazo nem agenda)
-  modo?: "associacao" | "distrato";
+  // "associacao" = contrato de associação do corretor (documento do parceiro, sem prazo nem agenda);
+  // "administracao" = contrato de administração (documento da administração)
+  modo?: "associacao" | "distrato" | "administracao";
   titulo: string;
   modelo: string;
   clicksign: { configurado: boolean; teste: boolean };

@@ -23,7 +23,8 @@ export default async function DocumentosPage() {
           <div className="text-sm font-bold text-gray-800 mb-1">Gerar documentos</div>
           <p className="text-xs text-gray-500 mb-3">
             Selecione o modelo e o registro (pela chave da transação, endereço do imóvel ou nome do
-            parceiro) para gerar o documento preenchido automaticamente.
+            parceiro) para gerar o documento preenchido automaticamente. O contrato de administração agora é
+            gerado dentro da própria administração, na aba “Contrato”.
           </p>
           <GerarDocumentoForm />
         </div>

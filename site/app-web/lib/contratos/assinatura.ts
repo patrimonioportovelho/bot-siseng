@@ -228,8 +228,8 @@ async function finalizar(assinaturaId: string, contratoId: string, url: string, 
     await tx.$queryRaw`select id from contratos_cv_assinaturas where id = ${assinaturaId}::uuid for update`;
     const a = await tx.contratos_cv_assinaturas.findUnique({ where: { id: assinaturaId } });
     if (!a || a.status !== "enviado") return;
-    const dono = await tx.contratos_cv.findUnique({ where: { id: contratoId }, select: { gestao_id: true, parceiro_id: true, transacao_id: true } });
-    if (dono?.gestao_id || dono?.parceiro_id) {
+    const dono = await tx.contratos_cv.findUnique({ where: { id: contratoId }, select: { gestao_id: true, parceiro_id: true, adm_imovel_id: true, transacao_id: true } });
+    if (dono?.gestao_id || dono?.parceiro_id || dono?.adm_imovel_id) {
       // ficha / contrato de gestão: ainda pode faltar a baixa de quem assina por gov, certificado ou papel
       const lista = a.signatarios as unknown as SignatarioGestao[];
       for (const s of lista) if (!s.fora && !s.assinado_em) s.assinado_em = quando.toISOString();

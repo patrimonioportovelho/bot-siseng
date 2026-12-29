@@ -80,6 +80,9 @@ export async function gerarDocumento(params: GerarDocumentoParams): Promise<stri
   if (params.tipoDocumento === "contrato_compra_venda" || params.tipoDocumento === "contrato_locacao_sem_administracao") {
     throw new Error("Este contrato é gerado na própria transação (bloco “Contrato”), com PIN e histórico de quem editou.");
   }
+  if (params.tipoDocumento === "contrato_administracao") {
+    throw new Error("O contrato de administração é gerado dentro da própria administração (aba “Contrato”).");
+  }
   const { tipoDocumento, entidadeTipo, entidadeId, usuarioId } = params;
 
   try {
@@ -119,15 +122,6 @@ export async function gerarDocumento(params: GerarDocumentoParams): Promise<stri
         status: "Sucesso"
       }
     });
-
-    // Gerar o contrato de administração é o que "ativa" a administração:
-    // some da lista de Captação e passa a aparecer como Ativo.
-    if (tipoDocumento === "contrato_administracao") {
-      await prisma.adm_imoveis.updateMany({
-        where: { id: entidadeId, status: "Captação" },
-        data: { status: "Ativo", updated_at: new Date() }
-      });
-    }
 
     return urlAssinada;
   } catch (erro) {
@@ -1391,6 +1385,14 @@ export async function montarDadosContrato(tipoDocumento: "contrato_compra_venda"
 
 export async function preencherContrato(tipoDocumento: "contrato_compra_venda" | "contrato_locacao_sem_administracao", dados: Record<string, unknown>): Promise<Buffer> {
   return preencherTemplate(ARQUIVO_TEMPLATE[tipoDocumento], dados);
+}
+
+// Contrato de administração: mesmo fluxo controlado, gerado dentro da própria administração.
+export async function montarDadosAdmDoc(admImovelId: string): Promise<Record<string, unknown>> {
+  return montarDadosAdmImovel(admImovelId);
+}
+export async function preencherAdmDoc(dados: Record<string, unknown>): Promise<Buffer> {
+  return preencherTemplate(ARQUIVO_TEMPLATE.contrato_administracao, dados);
 }
 
 // Ficha de captação e contrato de gestão também passam pelo fluxo controlado (edição, versões, assinatura).

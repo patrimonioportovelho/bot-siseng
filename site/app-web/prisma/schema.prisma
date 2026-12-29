@@ -2481,6 +2481,8 @@ model contratos_cv {
   gestao_id      String?   @unique @db.Uuid
   // contrato de associação do corretor / corretor estagiário: o documento pertence ao parceiro
   parceiro_id    String?   @db.Uuid
+  // contrato de administração: o documento pertence à administração
+  adm_imovel_id  String?   @unique @db.Uuid
   status         String    @default("em_edicao")
   ajustes        Json      @default("{\"clausulas\": []}")
   versao_atual   Int       @default(0)

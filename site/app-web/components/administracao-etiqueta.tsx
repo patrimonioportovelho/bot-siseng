@@ -47,6 +47,7 @@ export function AdministracaoEtiqueta({
   imovel,
   proprietarios,
   proprietariosNomes,
+  contrato,
   corretor,
   pasta,
   locacoes,
@@ -64,6 +65,8 @@ export function AdministracaoEtiqueta({
   imovel: ReactNode;
   proprietarios: ReactNode;
   proprietariosNomes: string;
+  // contrato de administração: completo no administrativo, só a situação no portal
+  contrato: ReactNode;
   corretor: string | null;
   // link da pasta: só o administrativo recebe
   pasta?: string | null;
@@ -139,6 +142,7 @@ export function AdministracaoEtiqueta({
         </Secao>
       )
     },
+    { id: "contrato", rotulo: "Contrato", conteudo: contrato },
     { id: "locacoes", rotulo: totalLocacoes ? `Locações (${totalLocacoes})` : "Locações", conteudo: locacoes },
     ...(financeiro ? [{ id: "financeiro", rotulo: totalMovimentacoes ? `Financeiro (${totalMovimentacoes})` : "Financeiro", conteudo: financeiro }] : []),
     ...(historico ? [{ id: "historico", rotulo: "Histórico", conteudo: historico }] : [])

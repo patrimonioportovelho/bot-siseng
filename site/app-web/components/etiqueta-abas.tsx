@@ -32,6 +32,9 @@ export function EtiquetaAbas({
   const chaveAba = `sis-aba-${chave}`;
 
   useEffect(() => {
+    // um link pode pedir a aba (ex.: o aviso de assinatura parada abre direto no contrato)
+    const pedida = new URLSearchParams(window.location.search).get("aba");
+    if (pedida) return setAba(pedida);
     try {
       const salva = window.sessionStorage.getItem(chaveAba);
       if (salva) setAba(salva);

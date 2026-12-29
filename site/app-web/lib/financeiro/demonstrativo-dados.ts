@@ -1,15 +1,17 @@
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { formatPercentual, hojeComoDataCalendario } from "@/lib/format";
 import {
   CATEGORIAS_REPASSE_LOCACAO,
   CATEGORIA_REPASSE_PRIMEIRA,
   CONTA_VAZIA,
-  TAXA_ADM,
   lerComposicao,
-  mesmoValor,
   nomeDoMes,
+  mesmoValor,
   referenciaSugerida,
+  sugerirComposicao,
   totais,
+  type Repasse,
   type Composicao,
   type ContaCredito,
   type ItemComposicao
@@ -59,19 +61,90 @@ function enderecoDoImovel(
     .join(", ");
 }
 
+const INCLUIR_LOCACAO = {
+  imoveis: { include: { cidades: { include: { estados: true } } } },
+  clientes_transacoes_cliente_idToclientes: { include: { bancos: true } },
+  clientes_transacoes_cliente_contraparte_idToclientes: { select: { nome: true } },
+  transacoes_contrapartes: { orderBy: { ordem: "asc" }, include: { clientes: { select: { nome: true } } } }
+} satisfies Prisma.transacoesInclude;
+
+type Transacao = Prisma.transacoesGetPayload<{ include: typeof INCLUIR_LOCACAO }>;
+
+function baseDaSugestao(t: Transacao, valor: number) {
+  return { aluguel: num(t.valor_transacao), condominio: num(t.condominio), taxaAdm: t.eh_administracao ? num(t.valor_administracao) : 0, valor };
+}
+
+function dadosDaLocacao(t: Transacao, tipoRepasse: string) {
+  const imovel = t.imoveis;
+  const locatarios = [t.clientes_transacoes_cliente_contraparte_idToclientes?.nome, ...t.transacoes_contrapartes.map((c) => c.clientes.nome)]
+    .filter((n, i, a): n is string => !!n && a.indexOf(n) === i)
+    .join(", ");
+  return {
+    codigo: t.id_legado ?? t.id.slice(0, 8),
+    locador: t.clientes_transacoes_cliente_idToclientes?.nome ?? "",
+    locatario: locatarios,
+    imovel: imovel ? enderecoDoImovel(imovel.endereco, imovel.complemento, imovel.bairro, imovel.cidades) : "",
+    dataContrato: t.data_assinatura,
+    tipoRepasse
+  };
+}
+
+// Como cada repasse aparece no histórico. O de vencimento mais antigo, perto da assinatura, é o do 1º aluguel.
+async function referenteDosRepasses(t: { id: string; data_assinatura: Date | null } | null) {
+  const inicial = t?.data_assinatura
+    ? await prisma.movimentacoes.findFirst({
+        where: { transacao_id: t.id, tipo: "Despesa", categorias_financeiras: { nome: { in: CATEGORIAS_REPASSE_LOCACAO } } },
+        orderBy: { vencimento: "asc" },
+        select: { id: true, vencimento: true }
+      })
+    : null;
+  const idPrimeiro = inicial && t?.data_assinatura && inicial.vencimento.getTime() - t.data_assinatura.getTime() < 100 * 86_400_000 ? inicial.id : null;
+  return (mov: { id: string; vencimento: Date }, categoria: string) =>
+    mov.id === idPrimeiro || categoria === CATEGORIA_REPASSE_PRIMEIRA ? "1º aluguel" : `aluguel de ${nomeDoMes(referenciaSugerida(mov.vencimento))}`;
+}
+
+// Todos os repasses ao proprietário desta locação (pagos e em aberto), já com a composição, para o relatório por período.
+export async function carregarRepasses(transacaoId: string) {
+  const t = await prisma.transacoes.findUnique({ where: { id: transacaoId }, include: INCLUIR_LOCACAO });
+  if (!t || t.tipo !== "Locação") return null;
+  const movs = await prisma.movimentacoes.findMany({
+    where: { transacao_id: transacaoId, tipo: "Despesa", categorias_financeiras: { nome: { in: CATEGORIAS_REPASSE_LOCACAO } } },
+    orderBy: { vencimento: "asc" },
+    include: { categorias_financeiras: { select: { nome: true } } }
+  });
+  const referente = await referenteDosRepasses(t);
+  const repasses: Repasse[] = movs.map((m) => {
+    const valor = num(m.valor);
+    const gravada = lerComposicao(m.demonstrativo);
+    // composição gravada que deixou de fechar (valor editado depois) não vale
+    const vale = gravada && mesmoValor(totais(gravada.itens).liquido, valor);
+    const sugerida = sugerirComposicao(baseDaSugestao(t, valor));
+    return {
+      id: m.id,
+      referente: gravada?.referente || referente(m, m.categorias_financeiras.nome),
+      vencimento: m.vencimento.toISOString().slice(0, 10),
+      pagamento: m.pago && m.data_pagamento ? m.data_pagamento.toISOString().slice(0, 10) : null,
+      valor,
+      itens: vale ? gravada.itens : sugerida.itens,
+      detalhado: vale || sugerida.fecha
+    };
+  });
+  return {
+    locacao: dadosDaLocacao(t, ""),
+    taxaPercentual: t.tx_administracao ? formatPercentual(t.tx_administracao) : "",
+    repasses,
+    emissao: hojeComoDataCalendario()
+  };
+}
+
+export type DadosRepasses = NonNullable<Awaited<ReturnType<typeof carregarRepasses>>>;
+
 export async function carregarDemonstrativo(movimentacaoId: string): Promise<DadosDemonstrativo | null> {
   const m = await prisma.movimentacoes.findUnique({
     where: { id: movimentacaoId },
     include: {
       categorias_financeiras: { select: { nome: true } },
-      transacoes: {
-        include: {
-          imoveis: { include: { cidades: { include: { estados: true } } } },
-          clientes_transacoes_cliente_idToclientes: { include: { bancos: true } },
-          clientes_transacoes_cliente_contraparte_idToclientes: { select: { nome: true } },
-          transacoes_contrapartes: { orderBy: { ordem: "asc" }, include: { clientes: { select: { nome: true } } } }
-        }
-      }
+      transacoes: { include: INCLUIR_LOCACAO }
     }
   });
   if (!m) return null;
@@ -84,18 +157,8 @@ export async function carregarDemonstrativo(movimentacaoId: string): Promise<Dad
 
   const locador = t?.clientes_transacoes_cliente_idToclientes ?? null;
 
-  // Sugestão quando ainda não há composição gravada: aluguel e taxa de administração da transação. Só vale se fechar
-  // com o valor do lançamento; senão fica uma linha única, pra pessoa detalhar.
-  let itens: ItemComposicao[] = [{ descricao: categoria, somar: valor, diminuir: 0 }];
-  if (repasseLocacao && t) {
-    const condominio = num(t.condominio);
-    const sugestao: ItemComposicao[] = [
-      { descricao: "Aluguel", somar: num(t.valor_transacao) - condominio, diminuir: 0 },
-      ...(condominio > 0 ? [{ descricao: "Condomínio", somar: condominio, diminuir: 0 }] : []),
-      ...(t.eh_administracao && num(t.valor_administracao) > 0 ? [{ descricao: TAXA_ADM, somar: 0, diminuir: num(t.valor_administracao) }] : [])
-    ];
-    itens = mesmoValor(totais(sugestao).liquido, valor) ? sugestao : [{ descricao: "Aluguel", somar: valor, diminuir: 0 }];
-  }
+  // Sugestão quando ainda não há composição gravada.
+  const itens: ItemComposicao[] = repasseLocacao && t ? sugerirComposicao(baseDaSugestao(t, valor)).itens : [{ descricao: categoria, somar: valor, diminuir: 0 }];
 
   // Conta para crédito: a última usada num repasse desta locação (pode ser de terceiro); senão, a do cadastro do locador.
   let conta: ContaCredito = gravada?.conta ?? CONTA_VAZIA;
@@ -116,18 +179,7 @@ export async function carregarDemonstrativo(movimentacaoId: string): Promise<Dad
     };
   }
 
-  // O repasse de vencimento mais antigo, perto da assinatura, é o do 1º aluguel.
-  const inicial =
-    repasseLocacao && t?.data_assinatura
-      ? await prisma.movimentacoes.findFirst({
-          where: { transacao_id: t.id, tipo: "Despesa", categorias_financeiras: { nome: { in: CATEGORIAS_REPASSE_LOCACAO } } },
-          orderBy: { vencimento: "asc" },
-          select: { id: true, vencimento: true }
-        })
-      : null;
-  const idPrimeiro = inicial && t?.data_assinatura && inicial.vencimento.getTime() - t.data_assinatura.getTime() < 100 * 86_400_000 ? inicial.id : null;
-  const referentePadrao = (mov: { id: string; vencimento: Date }, nomeCategoria: string) =>
-    mov.id === idPrimeiro || nomeCategoria === CATEGORIA_REPASSE_PRIMEIRA ? "1º aluguel" : `aluguel de ${nomeDoMes(referenciaSugerida(mov.vencimento))}`;
+  const referentePadrao = await referenteDosRepasses(repasseLocacao && t ? t : null);
 
   const referencia = referenciaSugerida(m.vencimento);
   const primeira = categoria === CATEGORIA_REPASSE_PRIMEIRA;
@@ -182,31 +234,13 @@ export async function carregarDemonstrativo(movimentacaoId: string): Promise<Dad
         })
       : 0;
 
-  const imovel = t?.imoveis;
-  const endereco = imovel ? enderecoDoImovel(imovel.endereco, imovel.complemento, imovel.bairro, imovel.cidades) : "";
-
-  const locatarios = t
-    ? [t.clientes_transacoes_cliente_contraparte_idToclientes?.nome, ...t.transacoes_contrapartes.map((c) => c.clientes.nome)]
-        .filter((n, i, a): n is string => !!n && a.indexOf(n) === i)
-        .join(", ")
-    : "";
-
   return {
     composicao,
     salva: !!gravada,
     valorLancamento: valor,
     repasseLocacao,
     taxaPercentual: t?.tx_administracao ? formatPercentual(t.tx_administracao) : "",
-    locacao: t
-      ? {
-          codigo: t.id_legado ?? t.id.slice(0, 8),
-          locador: locador?.nome ?? "",
-          locatario: locatarios,
-          imovel: endereco,
-          dataContrato: t.data_assinatura,
-          tipoRepasse: primeira ? "Primeira locação" : "Aluguel mensal"
-        }
-      : null,
+    locacao: t ? dadosDaLocacao(t, primeira ? "Primeira locação" : "Aluguel mensal") : null,
     pagamento: { pago: m.pago, data: m.pago && m.data_pagamento ? m.data_pagamento : m.vencimento, valor },
     historico,
     repassesEmAberto,

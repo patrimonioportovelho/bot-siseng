@@ -6,6 +6,8 @@ import { getAdminSession } from "@/lib/auth";
 import { TransacaoDetalhe } from "@/components/transacao-detalhe";
 import { GerarBoletosForm } from "@/components/gerar-boletos-form";
 import { MovimentacoesTransacaoLista } from "@/components/movimentacoes-transacao-lista";
+import { RelatorioRepasses } from "@/components/relatorio-repasses";
+import { carregarRepasses } from "@/lib/financeiro/demonstrativo-dados";
 import { ContratoCV } from "@/components/contrato-cv";
 import { TransacaoHistorico } from "@/components/transacao-historico";
 import { historicoDaTransacao } from "@/lib/transacoes/historico";
@@ -123,6 +125,8 @@ export default async function TransacaoDetalhePage({
   });
 
   const historico = await historicoDaTransacao(id, movimentacoesDaTransacao.map((m) => m.id));
+
+  const relatorioRepasses = transacao.tipo === "Locação" ? await carregarRepasses(id) : null;
 
   // Pedido de distrato do corretor (só compra e venda) e o financiamento ligado ao imóvel, que precisa saber.
   const pedidosDistrato = transacao.tipo === "Compra e Venda" ? await pedidosDaVenda(id) : [];
@@ -399,6 +403,9 @@ export default async function TransacaoDetalhePage({
                 mesesJaGerados={mesesJaGerados}
                 action={gerarBoletosAction}
               />
+            )}
+            {relatorioRepasses && relatorioRepasses.repasses.length > 0 && (
+              <RelatorioRepasses transacaoId={transacao.id} repasses={relatorioRepasses.repasses} hoje={relatorioRepasses.emissao.toISOString().slice(0, 10)} />
             )}
             <MovimentacoesTransacaoLista movimentacoes={movimentacoesDaTransacao} />
           </>

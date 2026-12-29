@@ -110,3 +110,68 @@ export function linhasDoDemonstrativo(itens: readonly ItemComposicao[]): ItemCom
   const extras = itens.filter((i) => !ITENS_PADRAO.some((p) => chave(p) === chave(i.descricao)) && (i.somar || i.diminuir));
   return [...padrao, ...extras];
 }
+
+// Composição sugerida para um repasse de locação ainda não detalhado: aluguel e taxa de administração da transação.
+// Só vale se fechar com o valor lançado; senão fica tudo numa linha, pra pessoa detalhar.
+export function sugerirComposicao(o: { aluguel: number; condominio: number; taxaAdm: number; valor: number }): { itens: ItemComposicao[]; fecha: boolean } {
+  const itens: ItemComposicao[] = [
+    { descricao: "Aluguel", somar: o.aluguel - o.condominio, diminuir: 0 },
+    ...(o.condominio > 0 ? [{ descricao: "Condomínio", somar: o.condominio, diminuir: 0 }] : []),
+    ...(o.taxaAdm > 0 ? [{ descricao: TAXA_ADM, somar: 0, diminuir: o.taxaAdm }] : [])
+  ];
+  const fecha = mesmoValor(totais(itens).liquido, o.valor);
+  return { itens: fecha ? itens : [{ descricao: "Aluguel", somar: o.valor, diminuir: 0 }], fecha };
+}
+
+// ----- Relatório de repasses por período -----
+
+export type Repasse = {
+  id: string;
+  referente: string;
+  vencimento: string; // "2026-11-15"
+  pagamento: string | null; // nulo = ainda não marcado como pago
+  valor: number;
+  itens: ItemComposicao[];
+  detalhado: boolean; // false = sem composição conferida: entrou como uma linha só
+};
+
+export type Periodo = { de: string; ate: string }; // meses "2026-10"; vazio = sem limite
+
+const dentro = (mes: string, p: Periodo) => (!p.de || mes >= p.de) && (!p.ate || mes <= p.ate);
+
+// Soma dos centavos de cada linha: o período vale pelo mês do pagamento (o que foi efetivado).
+export function resumoDoPeriodo(repasses: readonly Repasse[], periodo: Periodo, hoje: string) {
+  const pagos = repasses
+    .filter((r) => r.pagamento && dentro(r.pagamento.slice(0, 7), periodo))
+    .sort((a, b) => a.pagamento!.localeCompare(b.pagamento!) || a.vencimento.localeCompare(b.vencimento));
+  const emAberto = repasses.filter((r) => !r.pagamento && r.vencimento < hoje && dentro(r.vencimento.slice(0, 7), periodo)).length;
+  const todos = pagos.flatMap((r) => r.itens);
+  const nomes = [...new Set([...ITENS_PADRAO, ...todos.map((i) => i.descricao)])];
+  const porItem = nomes
+    .map((descricao) => {
+      const t = totais(todos.filter((i) => i.descricao === descricao));
+      return { descricao, somar: t.somar, diminuir: t.diminuir };
+    })
+    .filter((i) => i.somar || i.diminuir);
+  return { pagos, emAberto, porItem, ...totais(todos) };
+}
+
+export function mesAnterior(mes: string, quantos: number): string {
+  const [ano, m] = mes.split("-").map(Number);
+  const d = new Date(Date.UTC(ano, m - 1 - quantos, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+export function descreverPeriodo(p: Periodo): string {
+  if (!p.de && !p.ate) return "todo o contrato";
+  if (p.de === p.ate) return mesPorExtenso(p.de);
+  if (!p.de) return `até ${mesPorExtenso(p.ate)}`;
+  if (!p.ate) return `a partir de ${mesPorExtenso(p.de)}`;
+  return `${mesPorExtenso(p.de)} a ${mesPorExtenso(p.ate)}`;
+}
+
+export const textoDaComposicao = (itens: readonly ItemComposicao[], moeda: (v: number) => string) =>
+  itens
+    .flatMap((i) => [i.somar ? `${i.descricao} + ${moeda(i.somar)}` : "", i.diminuir ? `${i.descricao} – ${moeda(i.diminuir)}` : ""])
+    .filter(Boolean)
+    .join("  ·  ");

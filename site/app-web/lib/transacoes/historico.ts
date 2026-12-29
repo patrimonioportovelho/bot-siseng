@@ -97,9 +97,40 @@ function textosDoDistrato(depois: unknown): string[] {
 const vazio = (v: unknown) => v === null || v === undefined || v === "" || (Array.isArray(v) && v.length === 0);
 const chave = (v: unknown) => (vazio(v) ? "" : typeof v === "object" ? JSON.stringify(v) : String(v));
 
-export async function historicoDaTransacao(transacaoId: string, movimentacaoIds: string[]): Promise<ItemHistorico[]> {
+const CAMPOS_ADMINISTRACAO: [string, string, Tipo][] = [
+  ["status", "Status", "texto"],
+  ["valor_transacao", "Valor da transação", "moeda"],
+  ["data_entrada", "Data de entrada", "data"],
+  ["data_assinatura", "Data de assinatura", "data"],
+  ["prazo_contrato_meses", "Prazo (meses)", "texto"],
+  ["porc_honorario", "Honorário", "percentual"],
+  ["tx_administracao", "Taxa de administração", "percentual"],
+  ["valor_cliente", "Valor líquido do cliente", "moeda"],
+  ["valor_administracao", "Valor da administração", "moeda"],
+  ["iptu", "IPTU", "moeda"],
+  ["tem_condominio", "Tem condomínio", "simnao"],
+  ["condominio", "Condomínio", "moeda"],
+  ["agua", "Água", "texto"],
+  ["uc_caerd", "UC Caerd", "texto"],
+  ["energia", "Energia", "texto"],
+  ["uc_energisa", "UC Energisa", "texto"],
+  ["parceiro_id", "Corretor", "pessoa"],
+  ["loja_id", "Loja", "loja"],
+  ["imovel_id", "Imóvel", "troca"],
+  ["cliente_id", "Cliente proprietário", "troca"],
+  ["tem_vistoria", "Tem vistoria", "simnao"],
+  ["arquivo_vistoria_url", "Arquivo da vistoria", "troca"],
+  ["pasta_url", "Pasta", "troca"],
+  ["observacao", "Observação", "texto"],
+  ["excluido", "Cadastro apagado", "simnao"]
+];
+
+export const historicoDaTransacao = (transacaoId: string, movimentacaoIds: string[]) => historicoDe(transacaoId, movimentacaoIds, CAMPOS_TRANSACAO);
+export const historicoDaAdministracao = (admId: string, movimentacaoIds: string[]) => historicoDe(admId, movimentacaoIds, CAMPOS_ADMINISTRACAO);
+
+async function historicoDe(entidadeId: string, movimentacaoIds: string[], campos: [string, string, Tipo][]): Promise<ItemHistorico[]> {
   const logs = await prisma.logs_alteracao.findMany({
-    where: { entidade_id: { in: [transacaoId, ...movimentacaoIds] } },
+    where: { entidade_id: { in: [entidadeId, ...movimentacaoIds] } },
     orderBy: { criado_em: "desc" },
     take: 200,
     select: { id: true, criado_em: true, parceiro_id: true, entidade_tipo: true, entidade_id: true, acao: true, dados_antes: true, dados_depois: true }
@@ -112,7 +143,7 @@ export async function historicoDaTransacao(transacaoId: string, movimentacaoIds:
     if (l.parceiro_id) ids.add(l.parceiro_id);
     for (const lado of [l.dados_antes, l.dados_depois]) {
       const o = lado as Record<string, unknown> | null;
-      for (const k of ["corretor_proprietario_id", "corretor_contraparte_id", "parceiro_externo_id"]) if (typeof o?.[k] === "string") ids.add(o[k] as string);
+      for (const k of ["corretor_proprietario_id", "corretor_contraparte_id", "parceiro_externo_id", "parceiro_id"]) if (typeof o?.[k] === "string") ids.add(o[k] as string);
     }
   }
   const [parceiros, lojas] = await Promise.all([prisma.parceiros.findMany({ where: { id: { in: [...ids] } }, select: { id: true, nome: true } }), prisma.lojas.findMany({ select: { id: true, nome: true } })]);
@@ -142,14 +173,14 @@ export async function historicoDaTransacao(transacaoId: string, movimentacaoIds:
   };
 
   return logs.map((l) => {
-    const movimentacao = l.entidade_id !== transacaoId;
+    const movimentacao = l.entidade_id !== entidadeId;
     const base = l.acao.startsWith("gerar_") && !ACOES[l.acao] ? "Gerou documento" : (ACOES[l.acao] ?? l.acao.replace(/_/g, " "));
     return {
       id: l.id,
       quando: l.criado_em.toISOString(),
       quem: l.parceiro_id ? (nomes.get(l.parceiro_id) ?? null) : null,
       acao: movimentacao ? `${base} · lançamento financeiro` : base,
-      detalhes: l.acao.startsWith("distrato_") ? textosDoDistrato(l.dados_depois) : diferencas(movimentacao ? CAMPOS_MOVIMENTACAO : CAMPOS_TRANSACAO, l.dados_antes, l.dados_depois)
+      detalhes: l.acao.startsWith("distrato_") ? textosDoDistrato(l.dados_depois) : diferencas(movimentacao ? CAMPOS_MOVIMENTACAO : campos, l.dados_antes, l.dados_depois)
     };
   });
 }

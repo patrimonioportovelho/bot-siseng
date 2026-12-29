@@ -7,6 +7,12 @@ import { AdministracaoForm } from "@/components/administracao-form";
 import { StatusTransacaoSelect } from "@/components/status-transacao-select";
 import { FUNCOES_CAPTADOR } from "@/lib/administracoes/opcoes";
 import { formatMoeda, formatDataCalendario } from "@/lib/format";
+import { AdministracaoEtiqueta } from "@/components/administracao-etiqueta";
+import { LinkPainel } from "@/components/etiqueta-abas";
+import { Secao } from "@/components/etiqueta-campos";
+import { MovimentacoesTransacaoLista } from "@/components/movimentacoes-transacao-lista";
+import { TransacaoHistorico } from "@/components/transacao-historico";
+import { historicoDaAdministracao } from "@/lib/transacoes/historico";
 import { atualizarAdministracaoAction, apagarAdministracaoAction } from "../actions";
 
 export const dynamic = "force-dynamic";
@@ -29,6 +35,7 @@ export default async function AdministracaoDetalhePage({
       include: {
         clientes: true,
         lojas: true,
+        parceiros: { select: { nome: true } },
         imoveis: {
           include: {
             imoveis_proprietarios: { orderBy: { ordem: "asc" }, include: { clientes: true } }
@@ -75,7 +82,16 @@ export default async function AdministracaoDetalhePage({
 
   if (!administracao) notFound();
 
+  // lançamentos do Financeiro ligados às locações deste imóvel
+  const movimentacoes = await prisma.movimentacoes.findMany({
+    where: { transacao_id: { in: transacoes.map((t) => t.id) } },
+    orderBy: [{ vencimento: "asc" }, { created_at: "asc" }],
+    include: { categorias_financeiras: { select: { nome: true } }, parceiros: { select: { nome: true } } }
+  });
+  const historico = await historicoDaAdministracao(id, movimentacoes.map((m) => m.id));
+
   const proprietariosImovel = administracao.imoveis?.imoveis_proprietarios.map((v) => v.clientes) ?? [];
+  const endereco = administracao.imoveis?.endereco ?? "Imóvel sem endereço";
   const nomesProprietarios = proprietariosImovel.map((c) => c.nome).join(", ");
 
   const imoveisComProprietarios = imoveis.map((i) => ({
@@ -123,67 +139,66 @@ export default async function AdministracaoDetalhePage({
         </div>
       )}
 
-      <div className="text-sm font-bold text-gray-800 mb-1">
-        {administracao.imoveis?.endereco ?? "Imóvel sem endereço"}
-      </div>
-      <div className="text-xs text-gray-500 mb-0.5">
-        {administracao.lojas?.nome}
-        {nomesProprietarios && (
-          <>
-            {" · "}
-            {proprietariosImovel.length > 1 ? `Proprietários (${proprietariosImovel.length})` : "Proprietário"}:{" "}
-            {nomesProprietarios}
-          </>
-        )}
-        {" · "}
-        {administracao.status}
-      </div>
-      <div className="text-xs text-gray-400 mb-4">
-        Id administração: {administracao.id_legado ?? administracao.id}
-      </div>
-
-      <div className="bg-white border border-gray-200 rounded-xl p-4 mb-5">
-        <div className="text-sm font-bold text-gray-800 mb-3">
-          Transações de locação ({transacoes.length})
-        </div>
-        {transacoes.length === 0 && (
-          <p className="text-xs text-gray-400 py-3">Nenhuma transação vinculada a esta administração ainda.</p>
-        )}
-        {transacoes.length > 0 && (
-          <div className="flex flex-col">
-            <div className="hidden md:grid md:grid-cols-[1fr_1fr_auto_auto] gap-3 px-1 py-1.5 text-[11px] text-gray-400 border-b border-gray-100">
-              <span>Locatário</span>
-              <span>Assinatura</span>
-              <span className="text-right">Valor</span>
-              <span>Status</span>
-            </div>
-            {transacoes.map((t) => (
-              <div
-                key={t.id}
-                className="grid grid-cols-1 gap-1 md:grid-cols-[1fr_1fr_auto_auto] md:gap-3 md:items-center px-1 py-2 border-b border-gray-50 last:border-0"
-              >
-                <span className="text-xs font-medium text-gray-800 truncate">
-                  {t.clientes_transacoes_cliente_contraparte_idToclientes?.nome ?? "—"}
-                </span>
-                <span className="text-xs text-gray-500">{formatDataCalendario(t.data_assinatura)}</span>
-                <span className="text-xs text-gray-600 text-right whitespace-nowrap">
-                  {formatMoeda(t.valor_transacao)}
-                </span>
-                <StatusTransacaoSelect transacaoId={t.id} admImovelId={administracao.id} statusAtual={t.status} />
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      <AdministracaoForm
+      <AdministracaoEtiqueta
+        // depois de salvar, volta para a visualização
+        key={administracao.updated_at.toISOString()}
         administracao={administracao}
-        lojas={lojas}
-        clientes={clientes}
-        imoveis={imoveisComProprietarios}
-        parceiros={parceiros}
-        action={atualizarAdministracaoAction}
-        embutido={embutido}
+        lojaNome={administracao.lojas?.nome ?? ""}
+        endereco={endereco}
+        inscricao={administracao.imoveis?.inscricao ?? null}
+        imovel={
+          administracao.imoveis ? (
+            <LinkPainel href={`/imoveis/${administracao.imovel_id}`} titulo={`Imóvel — ${endereco}`}>
+              {endereco}
+            </LinkPainel>
+          ) : null
+        }
+        proprietarios={
+          proprietariosImovel.length > 0 ? (
+            <span className="flex flex-col items-start">
+              {proprietariosImovel.map((c) => (
+                <LinkPainel key={c.id} href={`/clientes/${c.id}`} titulo={`Cliente — ${c.nome}`}>
+                  {c.nome}
+                </LinkPainel>
+              ))}
+            </span>
+          ) : null
+        }
+        proprietariosNomes={nomesProprietarios}
+        corretor={administracao.parceiros?.nome ?? null}
+        pasta={administracao.pasta_url}
+        totalLocacoes={transacoes.length}
+        locacoes={
+          <Secao titulo="Transações de locação" subtitulo="Locatários deste imóvel; o status muda aqui mesmo">
+            {transacoes.length === 0 && <p className="text-xs text-gray-400">Nenhuma transação vinculada a esta administração ainda.</p>}
+            <div className="flex flex-col gap-1.5">
+              {transacoes.map((t) => (
+                <div key={t.id} className="bg-gray-50 rounded-lg px-3 py-2 grid grid-cols-1 gap-1 md:grid-cols-[1.4fr_1fr_auto_auto] md:gap-3 md:items-center">
+                  <Link href={`/transacoes/${t.id}`} className="text-xs font-medium text-primary hover:underline truncate">
+                    {t.clientes_transacoes_cliente_contraparte_idToclientes?.nome ?? t.id_legado ?? "Transação"}
+                  </Link>
+                  <span className="text-xs text-gray-500">{t.data_assinatura ? `assinada em ${formatDataCalendario(t.data_assinatura)}` : "sem assinatura"}</span>
+                  <span className="text-xs text-gray-600 md:text-right whitespace-nowrap">{formatMoeda(t.valor_transacao)}</span>
+                  <StatusTransacaoSelect transacaoId={t.id} admImovelId={administracao.id} statusAtual={t.status} />
+                </div>
+              ))}
+            </div>
+          </Secao>
+        }
+        financeiro={<MovimentacoesTransacaoLista movimentacoes={movimentacoes} />}
+        totalMovimentacoes={movimentacoes.length}
+        historico={<TransacaoHistorico itens={historico} subtitulo="Quem alterou o quê nesta administração e nos lançamentos ligados a ela" />}
+        edicao={
+          <AdministracaoForm
+            administracao={administracao}
+            lojas={lojas}
+            clientes={clientes}
+            imoveis={imoveisComProprietarios}
+            parceiros={parceiros}
+            action={atualizarAdministracaoAction}
+            embutido={embutido}
+          />
+        }
       />
     </div>
   );

@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { requireAdm, logAlteracao, requireEdicao } from "@/lib/auth";
 import { valorEditavelParaDecimal, percentualParaDecimal } from "@/lib/format";
 import { registrarEJogarErro } from "@/lib/erros";
+import { STATUS_ADM } from "@/lib/administracoes/opcoes";
 import { sincronizarProprietariosExtra, sincronizarVinculosConjuge } from "@/lib/imoveis/proprietarios-extra";
 
 function texto(formData: FormData, campo: string): string | null {
@@ -168,6 +169,22 @@ export async function atualizarAdministracaoAction(formData: FormData) {
   // redirect quando salvo pelo painel lateral embutido num iframe.
   const embutido = texto(formData, "_embed") === "1";
   redirect(`/administracoes/${id}?salvo=1${embutido ? "&embed=1" : ""}`);
+}
+
+// Arrastar o card no quadro: só muda o status.
+export async function moverAdministracaoAction(id: string, status: string): Promise<{ ok: boolean; erro?: string }> {
+  await requireEdicao("administracoes");
+  if (!STATUS_ADM.includes(status)) return { ok: false, erro: "Coluna inválida." };
+  const antes = await prisma.adm_imoveis.findUnique({ where: { id }, select: { status: true, excluido: true } });
+  if (!antes || antes.excluido) return { ok: false, erro: "Administração não encontrada." };
+  if (antes.status === status) return { ok: true };
+
+  await prisma.adm_imoveis.update({ where: { id }, data: { status, updated_at: new Date() } });
+  await logAlteracao({ entidadeTipo: "adm_imoveis", entidadeId: id, acao: "atualizar_status", dadosAntes: { status: antes.status }, dadosDepois: { status } });
+
+  revalidatePath(`/administracoes/${id}`);
+  revalidatePath("/administracoes");
+  return { ok: true };
 }
 
 // "Apagar" aqui é sempre um soft-delete (excluido=true) — a administração

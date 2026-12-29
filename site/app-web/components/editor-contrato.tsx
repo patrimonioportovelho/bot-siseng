@@ -107,7 +107,9 @@ export function EditorDocumento({
     const trecho = linhas.slice(c.ini, c.fim);
     const cab = trecho[0];
     const item = trecho.find((l) => /^\s*\d+\.\d+/.test(l.texto));
-    const bloco = [nova("CLÁUSULA 0ª – DO (ESCREVA O TÍTULO)", cab.i ?? cab.modelo ?? null), nova("0.1. ", item?.i ?? item?.modelo ?? null)];
+    // o título novo segue o padrão do contrato: "CLÁUSULA 3ª – ..." ou "3. ..."
+    const titulo = /^\s*\d/.test(cab.texto) ? "0. DO (ESCREVA O TÍTULO)" : "CLÁUSULA 0ª – DO (ESCREVA O TÍTULO)";
+    const bloco = [nova(titulo, cab.i ?? cab.modelo ?? null), nova("0.1. ", item?.i ?? item?.modelo ?? null)];
     reorganizar([...linhas.slice(0, c.fim), ...bloco, ...linhas.slice(c.fim)], "Cláusula incluída");
   }
 

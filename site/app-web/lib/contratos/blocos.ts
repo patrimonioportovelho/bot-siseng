@@ -15,11 +15,13 @@ export type Linha = {
 
 // "CLÁUSULA 5ª" ou "Cláusula 5.", também quando vem depois de um título em maiúsculas ("REMUNERAÇÃO: Cláusula 4.").
 // "Cláusula 1.1" não é cláusula: é item (modelo do contrato de gestão).
-const RE_CLAUSULA = /^(\s*(?:[A-ZÀ-Ý ]{4,80}:\s*)?[Cc][Ll][ÁáAa][Uu][Ss][Uu][Ll][Aa]\s+)(\d{1,3})(?!\d|\.\d)(\s*[ªº]?)/;
+// Também o título numerado, "5. DA REMUNERAÇÃO" (contratos de administração e de associação): linha curta que segue em
+// maiúsculas. "5. " ainda sem o título conta, para o cartão não sumir enquanto se reescreve.
+const RE_CLAUSULA = /^(\s*(?:[A-ZÀ-Ý ]{4,80}:\s*)?[Cc][Ll][ÁáAa][Uu][Ss][Uu][Ll][Aa]\s+|\s*(?=\d{1,3}\.(?:\s*[A-ZÀ-Ý]?\s*$|\s+[A-ZÀ-Ý]{2}.{0,85}$)))(\d{1,3})(?!\d|\.\d)(\s*[ªº]?)/;
 // "5.1.", "9.4 ", "5.2.1)" ou "Cláusula 1.2." no começo do parágrafo (valores como "12.500,00" não entram)
 const RE_ITEM = /^(\s*(?:[Cc][Ll][ÁáAa][Uu][Ss][Uu][Ll][Aa]\s+)?)(\d{1,3}(?:\.\d{1,3}){1,2})(?=[.)]?(?:\s|$)|\s*[–—-]\s)/;
 // onde as cláusulas acabam: data do contrato, linha de assinatura ou testemunhas
-const RE_FECHO = [/^\s*_{5,}/, /^\s*Testemunhas\b/i, /^[^,]{2,60}\/[A-Z]{2},\s*(\d|_)/, /^\s*(E,?\s+)?por\s+estarem\b/i, /^[^,]{2,60}\/\s*Rond[ôo]nia\s*[-–]/i];
+const RE_FECHO = [/^\s*_{5,}/, /^\s*Testemunhas\b/i, /^[^,]{2,60}\/[A-Z]{2},\s*(\d|_)/, /^\s*(E,?\s+)?por\s+estarem\b/i, /^[^,]{2,60}[\/,]\s*Rond[ôo]nia\s*[-–]/i];
 
 export const ehClausula = (t: string) => RE_CLAUSULA.test(t);
 export const nivelDoItem = (t: string) => {
@@ -167,7 +169,7 @@ export function itensMudados(antes: string[], depois: string[]): string[] {
     const { fecho } = estrutura(t.map((texto) => ({ texto })));
     t.forEach((linha, pos) => {
       const cab = linha.match(RE_CLAUSULA);
-      if (cab) clausula = linha.slice(cab[0].length).replace(/^[\s–—-]+/, "").trim();
+      if (cab) clausula = linha.slice(cab[0].length).replace(/^[\s.–—-]+/, "").trim();
       else if (clausula && pos < fecho && linha.trim().length > 3) {
         const k = semNumero(linha).trim();
         // linha repetida (ex.: o mesmo valor em duas contas) não serve para dizer quem se moveu
@@ -205,7 +207,7 @@ export function clausulasMudadas(antes: string[], depois: string[]): string[] {
     const m = new Map<string, string>();
     for (const linha of t) {
       const cab = linha.match(RE_CLAUSULA);
-      if (cab) m.set(linha.slice(cab[0].length).replace(/^[\s–—-]+/, "").trim(), cab[2]);
+      if (cab) m.set(linha.slice(cab[0].length).replace(/^[\s.–—-]+/, "").trim(), cab[2]);
     }
     return m;
   };

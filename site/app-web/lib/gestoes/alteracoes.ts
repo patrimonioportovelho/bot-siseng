@@ -1,5 +1,5 @@
 // Em que trechos o corretor mexeu em relação ao padrão RE/MAX. Arquivo puro.
-import { semNumero } from "@/lib/contratos/blocos";
+import { ehClausula, semNumero } from "@/lib/contratos/blocos";
 
 const RE_CLAUSULA = /^\s*(?:[A-ZÀ-Ý ]{4,80}:\s*)?[Cc][Ll][ÁáAa][Uu][Ss][Uu][Ll][Aa]\s+(\d{1,3}(?:\.\d{1,3})*)/;
 const RE_TITULO = /^\s*([A-ZÀ-Ý][A-ZÀ-Ý ,()/]{5,70}?)\s*:?\s*$/;
@@ -8,7 +8,8 @@ const RE_TITULO = /^\s*([A-ZÀ-Ý][A-ZÀ-Ý ,()/]{5,70}?)\s*:?\s*$/;
 function secoes(linhas: string[]): string[] {
   let atual = "Abertura";
   return linhas.map((l) => {
-    const c = l.match(RE_CLAUSULA);
+    // "Cláusula 4" ou o título numerado "4. DO MANDATO"
+    const c = l.match(RE_CLAUSULA) ?? (ehClausula(l) ? l.match(/^\s*(\d{1,3})/) : null);
     if (c) atual = `Cláusula ${c[1]}`;
     else {
       const t = l.match(RE_TITULO);

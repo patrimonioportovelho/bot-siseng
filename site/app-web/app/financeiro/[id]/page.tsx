@@ -4,6 +4,8 @@ import { Topbar } from "@/components/topbar";
 import { prisma } from "@/lib/prisma";
 import { MovimentacaoDetalhe } from "@/components/movimentacao-detalhe";
 import { RateioForm } from "@/components/rateio-form";
+import { ComposicaoMovimentacao } from "@/components/composicao-movimentacao";
+import { carregarDemonstrativo } from "@/lib/financeiro/demonstrativo-dados";
 import { formatMoeda, formatPercentual, formatDataCalendario, formatDataHora, formatCpf, formatCnpj } from "@/lib/format";
 import {
   atualizarMovimentacaoAction,
@@ -66,6 +68,8 @@ export default async function MovimentacaoPage({
     }
   });
   if (!movimentacao) notFound();
+
+  const demonstrativo = (await carregarDemonstrativo(id))!;
 
   // Nome de quem conferiu / quem pagou (mesmo padrão de resolução manual do
   // Dashboard) — NULL nesses campos = feito automaticamente pelo sistema.
@@ -371,6 +375,17 @@ export default async function MovimentacaoPage({
               ? nomeParceiroStatus.get(movimentacao.pago_por_parceiro_id) ?? null
               : null
           }
+        />
+
+        <ComposicaoMovimentacao
+          key={`composicao-${movimentacao.updated_at.toISOString()}`}
+          movimentacaoId={movimentacao.id}
+          composicao={demonstrativo.composicao}
+          salva={demonstrativo.salva}
+          valorLancamento={demonstrativo.valorLancamento}
+          repasseLocacao={demonstrativo.repasseLocacao}
+          taxaPercentual={demonstrativo.taxaPercentual}
+          repassesEmAberto={demonstrativo.repassesEmAberto}
         />
 
         {/* Pagamentos parciais via Pix gerados pelo corretor no Portal

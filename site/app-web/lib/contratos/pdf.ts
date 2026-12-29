@@ -227,9 +227,10 @@ type Palavra = { texto: string; fonte: PDFFont; tam: number; cor: [number, numbe
 
 // Cabeçalho do modelo: faixa azul-marinho de ponta a ponta, logo quadrado à esquerda e o texto da marca à direita
 // (imagem recortada). Medidas tiradas do cabeçalho do .docx (EMU -> pontos).
-type ImagensCabecalho = { logo: PDFImage; marca: PDFImage } | null;
+export type ImagensCabecalho = { logo: PDFImage; marca: PDFImage } | null;
 
-async function imagensDoCabecalho(pdf: PDFDocument, docx: Buffer): Promise<ImagensCabecalho> {
+// As duas imagens (logo e texto da marca) do cabeçalho do modelo, como arquivos — também usadas na planilha.
+export function arquivosDoCabecalho(docx: Buffer): { logo: Buffer; marca: Buffer } | null {
   try {
     const zip = new PizZip(docx);
     const n = [1, 2, 3].find((k) => zip.file(`word/header${k}.xml`)?.asText().includes("000E35"));
@@ -239,16 +240,25 @@ async function imagensDoCabecalho(pdf: PDFDocument, docx: Buffer): Promise<Image
     const alvo = (id: string) => rels.match(new RegExp(`Id="${id}"[^>]*Target="([^"]+)"`))?.[1] ?? rels.match(new RegExp(`Target="([^"]+)"[^>]*Id="${id}"`))?.[1];
     const ids = [...cab.matchAll(/r:embed="(\w+)"/g)].map((m) => m[1]);
     const arq = (id?: string) => (id && alvo(id) ? zip.file(`word/${alvo(id)}`)?.asNodeBuffer() : undefined);
-    const a = arq(ids[0]);
-    const b = arq(ids[1]);
-    if (!a || !b) return null;
-    return { logo: await pdf.embedPng(a), marca: await pdf.embedPng(b) };
+    const logo = arq(ids[0]);
+    const marca = arq(ids[1]);
+    return logo && marca ? { logo, marca } : null;
   } catch {
     return null;
   }
 }
 
-function desenharCabecalho(pagina: PDFPage, imgs: NonNullable<ImagensCabecalho>, alt: number, larg: number) {
+export async function imagensDoCabecalho(pdf: PDFDocument, docx: Buffer): Promise<ImagensCabecalho> {
+  const arquivos = arquivosDoCabecalho(docx);
+  if (!arquivos) return null;
+  try {
+    return { logo: await pdf.embedPng(arquivos.logo), marca: await pdf.embedPng(arquivos.marca) };
+  } catch {
+    return null;
+  }
+}
+
+export function desenharCabecalho(pagina: PDFPage, imgs: NonNullable<ImagensCabecalho>, alt: number, larg: number) {
   const topo = alt - 12.8;
   pagina.drawRectangle({ x: 0, y: topo - 62.9, width: larg, height: 62.9, color: rgb(0, 14 / 255, 53 / 255) });
   pagina.drawImage(imgs.logo, { x: 0, y: topo - 61.2, width: 61, height: 61 });

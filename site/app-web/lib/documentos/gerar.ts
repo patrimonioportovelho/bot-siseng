@@ -145,7 +145,7 @@ export async function gerarDocumento(params: GerarDocumentoParams): Promise<stri
 // diretório não existe no build da Vercel — busca do bucket "templates" no
 // Supabase Storage, onde uma cópia de cada .docx deve ser mantida sincronizada
 // (ver bot-siseng/templates/README.md).
-async function carregarTemplate(nomeArquivo: string): Promise<Buffer> {
+export async function carregarTemplate(nomeArquivo: string): Promise<Buffer> {
   const pastaLocal = process.env.TEMPLATES_LOCAL_DIR;
 
   if (pastaLocal) {

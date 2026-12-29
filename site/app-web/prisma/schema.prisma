@@ -743,6 +743,8 @@ model movimentacoes {
   pago                     Boolean                @default(false)
   data_pagamento           DateTime?              @db.Date
   comprovante_url          String?
+  // Composição do valor (o que soma e o que diminui) e dados do Demonstrativo de Repasse — ver lib/financeiro/demonstrativo.ts.
+  demonstrativo            Json?
   gerado_automaticamente   Boolean                @default(false)
   created_at               DateTime               @default(now()) @db.Timestamptz(6)
   updated_at               DateTime               @default(now()) @db.Timestamptz(6)

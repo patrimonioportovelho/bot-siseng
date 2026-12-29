@@ -102,8 +102,11 @@ export async function gerarDoCadastro(ator: Ator, admId: string): Promise<Resp<{
     return { ok: false, erro: e instanceof Error ? e.message : "Não consegui montar o documento." };
   }
   const anterior = await ultimaVersao(c.id);
-  if (anterior && jsonCanonico(anterior.dados) === jsonCanonico(dados)) return { ok: false, erro: "O cadastro não mudou desde a última versão. Para ajustar o texto, use “Editar texto”." };
-  return publicarDaAdministracao(ator, c, { tipo: "minuta", origem: "cadastro", docxBase: base, dados, hashDados: sha256(jsonCanonico(dados)), evento: { origem: "cadastro", ...(anterior ? { descartou_edicoes: anterior.origem === "edicao" } : {}) } });
+  // texto mexido à mão pode ser refeito mesmo sem mudança no cadastro
+  const padrao = anterior ? await textoPadrao(c.id) : null;
+  const editado = !!anterior && !!padrao && jsonCanonico(texto(anterior.texto)) !== jsonCanonico(padrao);
+  if (anterior && !editado && jsonCanonico(anterior.dados) === jsonCanonico(dados)) return { ok: false, erro: "O cadastro não mudou e o texto não tem edições a desfazer. Para ajustar o texto, use “Editar texto”." };
+  return publicarDaAdministracao(ator, c, { tipo: "minuta", origem: "cadastro", docxBase: base, dados, hashDados: sha256(jsonCanonico(dados)), evento: { origem: "cadastro", ...(anterior ? { descartou_edicoes: editado } : {}) } });
 }
 
 async function textoPadrao(contratoId: string): Promise<string[] | null> {

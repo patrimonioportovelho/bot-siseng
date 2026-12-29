@@ -13,17 +13,52 @@ export type Linha = {
   modelo?: number | null;
 };
 
-// "CLÁUSULA 5ª" ou "Cláusula 5.", também quando vem depois de um título em maiúsculas ("REMUNERAÇÃO: Cláusula 4.").
+// Os modelos numeram cláusula de três jeitos:
+//  - "CLÁUSULA 5ª" ou "Cláusula 5.", também depois de um título em maiúsculas ("REMUNERAÇÃO: Cláusula 4.");
+//  - por extenso, "CLÁUSULA QUINTA – DO FORO" (distratos);
+//  - só o número, "5. DA REMUNERAÇÃO" ou "5. O corretor..." (administração e associação). Este último só vale no texto
+//    que não usa "Cláusula", para uma lista numerada dentro de uma cláusula não virar cláusula.
 // "Cláusula 1.1" não é cláusula: é item (modelo do contrato de gestão).
-// Também o título numerado, "5. DA REMUNERAÇÃO" (contratos de administração e de associação): linha curta que segue em
-// maiúsculas. "5. " ainda sem o título conta, para o cartão não sumir enquanto se reescreve.
-const RE_CLAUSULA = /^(\s*(?:[A-ZÀ-Ý ]{4,80}:\s*)?[Cc][Ll][ÁáAa][Uu][Ss][Uu][Ll][Aa]\s+|\s*(?=\d{1,3}\.(?:\s*[A-ZÀ-Ý]?\s*$|\s+[A-ZÀ-Ý]{2}.{0,85}$)))(\d{1,3})(?!\d|\.\d)(\s*[ªº]?)/;
+const UNIDADES = ["PRIMEIRA", "SEGUNDA", "TERCEIRA", "QUARTA", "QUINTA", "SEXTA", "SÉTIMA", "OITAVA", "NONA"];
+const DEZENAS = ["DÉCIMA", "VIGÉSIMA", "TRIGÉSIMA"];
+const capitalizado = (p: string) => p[0] + p.slice(1).toLowerCase();
+const ou = (l: string[]) => `(?:${[...l, ...l.map(capitalizado)].join("|")})`;
+const EXTENSO = `(?:${ou(DEZENAS)}(?:[ -]${ou(UNIDADES)})?|${ou(UNIDADES)})(?![A-Za-zÀ-ÿ])`;
+const RE_CLAUSULA = new RegExp(`^(\\s*(?:[A-ZÀ-Ý ]{4,80}:\\s*)?[Cc][Ll][ÁáAa][Uu][Ss][Uu][Ll][Aa]\\s+)(\\d{1,3}(?!\\d|\\.\\d)|${EXTENSO})(\\s*[ªº]?)`);
+// os grupos vazios mantêm a mesma forma da expressão de cima: começo, número, ordinal
+const RE_NUMERADA = /^(\s*)(\d{1,3})(?=\.(?:\s*$|\s+[^\d\s]))()/;
+
+// qual dos jeitos este texto usa
+function cabecalhoDe(linhas: { texto: string }[]): RegExp {
+  let comPalavra = 0;
+  let soNumero = 0;
+  for (const l of linhas) {
+    if (RE_CLAUSULA.test(l.texto)) comPalavra++;
+    else if (RE_NUMERADA.test(l.texto)) soNumero++;
+  }
+  return comPalavra >= 2 || (comPalavra > 0 && soNumero < 2) ? RE_CLAUSULA : RE_NUMERADA;
+}
+
+// "3" ou "DÉCIMA SEGUNDA" -> número
+function valorDe(escrito: string): number {
+  if (/^\d/.test(escrito)) return Number(escrito);
+  return escrito
+    .toUpperCase()
+    .split(/[ -]/)
+    .reduce((soma, p) => soma + (DEZENAS.indexOf(p) + 1) * 10 + (UNIDADES.indexOf(p) + 1), 0);
+}
+
+function porExtenso(n: number, maiusculas: boolean): string {
+  const p = [DEZENAS[Math.floor(n / 10) - 1], UNIDADES[(n % 10) - 1]].filter(Boolean);
+  if (!p.length || n >= 40) return String(n);
+  return (maiusculas ? p : p.map(capitalizado)).join(" ");
+}
+
 // "5.1.", "9.4 ", "5.2.1)" ou "Cláusula 1.2." no começo do parágrafo (valores como "12.500,00" não entram)
 const RE_ITEM = /^(\s*(?:[Cc][Ll][ÁáAa][Uu][Ss][Uu][Ll][Aa]\s+)?)(\d{1,3}(?:\.\d{1,3}){1,2})(?=[.)]?(?:\s|$)|\s*[–—-]\s)/;
 // onde as cláusulas acabam: data do contrato, linha de assinatura ou testemunhas
 const RE_FECHO = [/^\s*_{5,}/, /^\s*Testemunhas\b/i, /^[^,]{2,60}\/[A-Z]{2},\s*(\d|_)/, /^\s*(E,?\s+)?por\s+estarem\b/i, /^[^,]{2,60}[\/,]\s*Rond[ôo]nia\s*[-–]/i];
 
-export const ehClausula = (t: string) => RE_CLAUSULA.test(t);
 export const nivelDoItem = (t: string) => {
   const m = t.match(RE_ITEM);
   return m ? m[2].split(".").length : 0; // 2 = "5.1", 3 = "5.1.1"
@@ -33,7 +68,8 @@ export type Estrutura = { clausulas: { ini: number; fim: number }[]; fecho: numb
 
 // fim é exclusivo. fecho = índice da primeira linha depois das cláusulas (data e assinaturas).
 export function estrutura(linhas: { texto: string }[]): Estrutura {
-  const primeira = linhas.findIndex((l) => ehClausula(l.texto));
+  const re = cabecalhoDe(linhas);
+  const primeira = linhas.findIndex((l) => re.test(l.texto));
   if (primeira < 0) return { clausulas: [], fecho: linhas.length };
   let fecho = linhas.length;
   for (let k = primeira + 1; k < linhas.length; k++) {
@@ -43,7 +79,7 @@ export function estrutura(linhas: { texto: string }[]): Estrutura {
     }
   }
   const inicios: number[] = [];
-  for (let k = primeira; k < fecho; k++) if (ehClausula(linhas[k].texto)) inicios.push(k);
+  for (let k = primeira; k < fecho; k++) if (re.test(linhas[k].texto)) inicios.push(k);
   return { clausulas: inicios.map((ini, x) => ({ ini, fim: inicios[x + 1] ?? fecho })), fecho };
 }
 
@@ -52,9 +88,10 @@ export function estrutura(linhas: { texto: string }[]): Estrutura {
 export function blocoDaLinha(linhas: { texto: string }[], k: number): { ini: number; fim: number } {
   const nivel = nivelDoItem(linhas[k].texto);
   if (!nivel) return { ini: k, fim: k + 1 };
-  const { fecho } = estrutura(linhas);
+  const { clausulas, fecho } = estrutura(linhas);
+  const cabecalhos = new Set(clausulas.map((c) => c.ini));
   let fim = k + 1;
-  while (fim < linhas.length && fim !== fecho && !ehClausula(linhas[fim].texto)) {
+  while (fim < linhas.length && fim !== fecho && !cabecalhos.has(fim)) {
     const n = nivelDoItem(linhas[fim].texto);
     if (n && n <= nivel) break;
     fim++;
@@ -83,6 +120,9 @@ export type Renumeracao = { linhas: Linha[]; clausulas: { de: string; para: stri
 export function renumerar(linhas: Linha[]): Renumeracao {
   const { clausulas, fecho } = estrutura(linhas);
   if (!clausulas.length) return { linhas, clausulas: [], referencias: 0 };
+  const re = cabecalhoDe(linhas);
+  // se alguma já está por extenso, todas ficam (a cláusula nova entra como "0ª" e é convertida aqui)
+  const extenso = clausulas.map((x) => linhas[x.ini].texto.match(re)![2]).find((n) => !/^\d/.test(n));
   const mapaClausula = new Map<string, string>();
   const mapaItem = new Map<string, string>();
   let c = 0;
@@ -90,13 +130,14 @@ export function renumerar(linhas: Linha[]): Renumeracao {
   let sub = 0;
   const novas = linhas.map((l, k) => {
     if (k < clausulas[0].ini || k >= fecho) return l;
-    const cab = l.texto.match(RE_CLAUSULA);
+    const cab = l.texto.match(re);
     if (cab) {
       c++;
       item = 0;
       sub = 0;
-      if (cab[2] !== String(c) && cab[2] !== "0") mapaClausula.set(cab[2], String(c));
-      return { ...l, texto: l.texto.replace(RE_CLAUSULA, (_m, a: string, _n: string, o: string) => `${a}${c}${o}`) };
+      const antes = valorDe(cab[2]);
+      if (antes !== c && antes !== 0) mapaClausula.set(String(antes), String(c));
+      return { ...l, texto: l.texto.replace(re, (_m, a: string, _n: string, o: string) => (extenso ? `${a}${porExtenso(c, extenso === extenso.toUpperCase())}${o.replace(/[ªº]/, "")}` : `${a}${c}${o}`)) };
     }
     const it = l.texto.match(RE_ITEM);
     if (!it) return l;
@@ -114,18 +155,22 @@ export function renumerar(linhas: Linha[]): Renumeracao {
   });
 
   let referencias = 0;
+  // "Cláusulas 2 e 8 do contrato original" fala de outro documento: não mexe
+  const fora = String.raw`(?!(?:\s*(?:,|e)\s*\d{1,3}(?:\.\d{1,3})*)*\s+do contrato original)`;
+  const reClausulaCitada = new RegExp(String.raw`(cl[áa]usulas?\s+)(\d{1,3})(?![\d.])` + fora, "gi");
+  const reItemCitado = new RegExp(String.raw`(\b(?:(?:sub)?ite(?:m|ns)|cl[áa]usulas?)\s+)(\d{1,3}(?:\.\d{1,3}){1,2})` + fora, "gi");
   const comRefs = novas.map((l) => {
     // o número da própria linha ("Cláusula 2.1.") não é menção a outra cláusula
-    const cab = l.texto.match(RE_CLAUSULA)?.[0] ?? l.texto.match(RE_ITEM)?.[0] ?? "";
+    const cab = l.texto.match(re)?.[0] ?? l.texto.match(RE_ITEM)?.[0] ?? "";
     const resto = l.texto.slice(cab.length);
     const trocado = resto
-      .replace(/(cl[áa]usulas?\s+)(\d{1,3})(?![\d.])/gi, (m, a: string, n: string) => {
+      .replace(reClausulaCitada, (m, a: string, n: string) => {
         const para = mapaClausula.get(n);
         if (!para) return m;
         referencias++;
         return `${a}${para}`;
       })
-      .replace(/(\b(?:(?:sub)?ite(?:m|ns)|cl[áa]usulas?)\s+)(\d{1,3}(?:\.\d{1,3}){1,2})/gi, (m, a: string, n: string) => {
+      .replace(reItemCitado, (m, a: string, n: string) => {
         const para = mapaItem.get(n);
         if (!para) return m;
         referencias++;
@@ -158,7 +203,13 @@ export function movidos(ordem: number[]): Set<number> {
 }
 
 // Texto sem a numeração do começo, para comparar versões sem acusar o que só foi renumerado ou mudou de lugar.
-export const semNumero = (t: string) => t.replace(RE_CLAUSULA, "$1#").replace(RE_ITEM, "$1#");
+export const semNumero = (t: string) => t.replace(RE_CLAUSULA, "$1#").replace(RE_NUMERADA, "$1#").replace(RE_ITEM, "$1#");
+
+// título da cláusula sem o número; no estagiário a cláusula é o parágrafo inteiro, então corta
+const tituloDe = (linha: string, cab: RegExpMatchArray) => {
+  const t = linha.slice(cab[0].length).replace(/^[\s.–—-]+/, "").trim();
+  return t.length > 60 ? `${t.slice(0, 60)}…` : t;
+};
 
 // Itens e parágrafos que mudaram de cláusula, ou de ordem dentro dela. Arrastar uma cláusula inteira não conta aqui.
 export function itensMudados(antes: string[], depois: string[]): string[] {
@@ -166,10 +217,12 @@ export function itensMudados(antes: string[], depois: string[]): string[] {
     const m = new Map<string, { clausula: string; pos: number }>();
     let clausula = "";
     const repetidas = new Set<string>();
-    const { fecho } = estrutura(t.map((texto) => ({ texto })));
+    const linhas = t.map((texto) => ({ texto }));
+    const { fecho } = estrutura(linhas);
+    const re = cabecalhoDe(linhas);
     t.forEach((linha, pos) => {
-      const cab = linha.match(RE_CLAUSULA);
-      if (cab) clausula = linha.slice(cab[0].length).replace(/^[\s.–—-]+/, "").trim();
+      const cab = linha.match(re);
+      if (cab) clausula = tituloDe(linha, cab);
       else if (clausula && pos < fecho && linha.trim().length > 3) {
         const k = semNumero(linha).trim();
         // linha repetida (ex.: o mesmo valor em duas contas) não serve para dizer quem se moveu
@@ -205,9 +258,10 @@ export function itensMudados(antes: string[], depois: string[]): string[] {
 export function clausulasMudadas(antes: string[], depois: string[]): string[] {
   const titulos = (t: string[]) => {
     const m = new Map<string, string>();
+    const re = cabecalhoDe(t.map((texto) => ({ texto })));
     for (const linha of t) {
-      const cab = linha.match(RE_CLAUSULA);
-      if (cab) m.set(linha.slice(cab[0].length).replace(/^[\s.–—-]+/, "").trim(), cab[2]);
+      const cab = linha.match(re);
+      if (cab) m.set(tituloDe(linha, cab), String(valorDe(cab[2])));
     }
     return m;
   };

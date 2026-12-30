@@ -142,11 +142,15 @@ export function calcularIndicadores(contratos: ContratoDado[], externos: EnvioEx
     ordem.filter((r) => mapa.has(r)).map((r) => ({ rotulo: r, media: media(mapa.get(r)!.ms), assinaram: mapa.get(r)!.ms.length, pendentes: mapa.get(r)!.pendentes }));
   const contagens = (mapa: Map<string, number>, ordem: string[]): Contagem[] => ordem.map((r) => ({ rotulo: r, vezes: mapa.get(r) ?? 0 }));
 
+  // por venda: a que está no sistema e também na Clicksign conta uma vez só
+  const noSistema = new Set(contratos.filter((c) => c.status === "assinado").map((c) => c.transacaoId));
+  const soClicksign = new Set(externos.filter((e) => e.envio.status === "assinado" && !noSistema.has(e.transacaoId)).map((e) => e.transacaoId));
+
   const comVersao = porContrato.length;
   const totalReaberturas = reaberturas.length;
   return {
     total: contratos.length,
-    foraDoSistema: externos.length,
+    assinadas: { total: noSistema.size + soClicksign.size, peloSistema: noSistema.size, soClicksign: soClicksign.size },
     porStatus,
     comVersao,
     alteracoes: {

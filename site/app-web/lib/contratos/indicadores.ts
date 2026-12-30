@@ -16,6 +16,9 @@ export type ContratoDado = {
   pessoas: { nome: string; cpf: string | null; sexo: string | null }[];
 };
 
+// Contrato assinado na Clicksign sem ter sido feito pelo sistema: entra só nas contas de assinatura.
+export type EnvioExterno = { codigo: string; transacaoId: string; envio: ContratoDado["envios"][number]; pessoas: ContratoDado["pessoas"] };
+
 export type Contagem = { rotulo: string; vezes: number };
 export type Tempo = { rotulo: string; media: number | null; assinaram: number; pendentes: number };
 
@@ -34,7 +37,7 @@ export function sexoDe(s: { nome: string; cpf: string }, pessoas: ContratoDado["
   return p?.sexo === "Homem" || p?.sexo === "Mulher" ? p.sexo : "Sem informação";
 }
 
-export function calcularIndicadores(contratos: ContratoDado[]) {
+export function calcularIndicadores(contratos: ContratoDado[], externos: EnvioExterno[] = []) {
   const porStatus: Record<string, number> = {};
   const campos = new Map<string, number>();
   const reaberturas: { codigo: string; transacaoId: string; ts: string; motivo: string }[] = [];
@@ -59,6 +62,42 @@ export function calcularIndicadores(contratos: ContratoDado[]) {
     if (ms === null) t.pendentes++;
     else t.ms.push(ms);
     mapa.set(chave, t);
+  };
+
+  const contarEnvio = ({ envio, pessoas, codigo, transacaoId }: EnvioExterno) => {
+    if (envio.status === "preparando" || envio.status === "falhou") return;
+    envios++;
+    if (envio.status === "assinado" && envio.finalizadoEm) envioAteTodos.push(envio.finalizadoEm.getTime() - envio.criadoEm.getTime());
+    const emAberto = envio.status === "enviado";
+
+    for (const s of envio.signatarios) {
+      const grupo = GRUPOS[s.role] ?? "Outros";
+      // quem ainda não assinou só conta como pendente enquanto o envio está aberto
+      if (!s.assinado_em && !emAberto) continue;
+      const ms = s.assinado_em ? Math.max(0, Date.parse(s.assinado_em) - envio.criadoEm.getTime()) : null;
+      anotar(tempos, grupo, ms);
+      if (PARTES[s.role]) anotar(temposSexo, sexoDe(s, pessoas), ms);
+    }
+
+    const primeiro = envio.signatarios
+      .filter((s) => PARTES[s.role] && s.assinado_em)
+      .sort((a, b) => Date.parse(a.assinado_em!) - Date.parse(b.assinado_em!))[0];
+    if (primeiro) {
+      primeiroParte.set(PARTES[primeiro.role], (primeiroParte.get(PARTES[primeiro.role]) ?? 0) + 1);
+      const sexo = sexoDe(primeiro, pessoas);
+      primeiroSexo.set(sexo, (primeiroSexo.get(sexo) ?? 0) + 1);
+    }
+
+    if (emAberto) {
+      aguardando.push({
+        codigo,
+        transacaoId,
+        enviadoEm: envio.criadoEm,
+        assinaram: envio.signatarios.filter((s) => s.assinado_em).length,
+        total: envio.signatarios.length,
+        faltam: envio.signatarios.filter((s) => !s.assinado_em).map((s) => `${s.nome.split(" ")[0]} (${s.papel}${s.recusou ? ", recusou" : ""})`)
+      });
+    }
   };
 
   for (const c of contratos) {
@@ -95,42 +134,9 @@ export function calcularIndicadores(contratos: ContratoDado[]) {
     if (definitivo) ateDefinitivo.push(Date.parse(definitivo.ts) - c.abertoEm.getTime());
     if (c.status === "assinado" && c.assinadoEm) aberturaAteAssinado.push(Math.max(0, c.assinadoEm.getTime() - c.abertoEm.getTime()));
 
-    for (const envio of c.envios) {
-      if (envio.status === "preparando" || envio.status === "falhou") continue;
-      envios++;
-      if (envio.status === "assinado" && envio.finalizadoEm) envioAteTodos.push(envio.finalizadoEm.getTime() - envio.criadoEm.getTime());
-      const emAberto = envio.status === "enviado";
-
-      for (const s of envio.signatarios) {
-        const grupo = GRUPOS[s.role] ?? "Outros";
-        // quem ainda não assinou só conta como pendente enquanto o envio está aberto
-        if (!s.assinado_em && !emAberto) continue;
-        const ms = s.assinado_em ? Math.max(0, Date.parse(s.assinado_em) - envio.criadoEm.getTime()) : null;
-        anotar(tempos, grupo, ms);
-        if (PARTES[s.role]) anotar(temposSexo, sexoDe(s, c.pessoas), ms);
-      }
-
-      const primeiro = envio.signatarios
-        .filter((s) => PARTES[s.role] && s.assinado_em)
-        .sort((a, b) => Date.parse(a.assinado_em!) - Date.parse(b.assinado_em!))[0];
-      if (primeiro) {
-        primeiroParte.set(PARTES[primeiro.role], (primeiroParte.get(PARTES[primeiro.role]) ?? 0) + 1);
-        const sexo = sexoDe(primeiro, c.pessoas);
-        primeiroSexo.set(sexo, (primeiroSexo.get(sexo) ?? 0) + 1);
-      }
-
-      if (emAberto) {
-        aguardando.push({
-          codigo: c.codigo,
-          transacaoId: c.transacaoId,
-          enviadoEm: envio.criadoEm,
-          assinaram: envio.signatarios.filter((s) => s.assinado_em).length,
-          total: envio.signatarios.length,
-          faltam: envio.signatarios.filter((s) => !s.assinado_em).map((s) => `${s.nome.split(" ")[0]} (${s.papel}${s.recusou ? ", recusou" : ""})`)
-        });
-      }
-    }
+    for (const envio of c.envios) contarEnvio({ envio, pessoas: c.pessoas, codigo: c.codigo, transacaoId: c.transacaoId });
   }
+  for (const e of externos) contarEnvio(e);
 
   const listaTempos = (mapa: typeof tempos, ordem: string[]): Tempo[] =>
     ordem.filter((r) => mapa.has(r)).map((r) => ({ rotulo: r, media: media(mapa.get(r)!.ms), assinaram: mapa.get(r)!.ms.length, pendentes: mapa.get(r)!.pendentes }));
@@ -140,6 +146,7 @@ export function calcularIndicadores(contratos: ContratoDado[]) {
   const totalReaberturas = reaberturas.length;
   return {
     total: contratos.length,
+    foraDoSistema: externos.length,
     porStatus,
     comVersao,
     alteracoes: {

@@ -26,9 +26,11 @@ async function carregar(lojasFiltro: string[]) {
 
   const contratos = await prisma.contratos_cv.findMany({ where: { modelo: "compra_venda", transacao_id: { in: [...vendaPorId.keys()] } } });
   const ids = contratos.map((c) => c.id);
-  const [eventos, envios] = await Promise.all([
+  const [eventos, envios, externas] = await Promise.all([
     prisma.contratos_cv_eventos.findMany({ where: { contrato_id: { in: ids } }, select: { contrato_id: true, tipo: true, ts: true, detalhe: true } }),
-    prisma.contratos_cv_assinaturas.findMany({ where: { contrato_id: { in: ids } }, select: { contrato_id: true, status: true, criado_em: true, finalizado_em: true, signatarios: true } })
+    prisma.contratos_cv_assinaturas.findMany({ where: { contrato_id: { in: ids } }, select: { contrato_id: true, status: true, criado_em: true, finalizado_em: true, signatarios: true } }),
+    // só o contrato em si: preliminar, aditivo e distrato ficam no histórico da venda
+    prisma.contratos_assinaturas_externas.findMany({ where: { tipo: "contrato", transacao_id: { in: [...vendaPorId.keys()] } }, select: { transacao_id: true, criado_em: true, finalizado_em: true, signatarios: true } })
   ]);
 
   const indicadores = calcularIndicadores(
@@ -46,6 +48,18 @@ async function carregar(lojasFiltro: string[]) {
         envios: envios
           .filter((e) => e.contrato_id === c.id)
           .map((e) => ({ status: e.status, criadoEm: e.criado_em, finalizadoEm: e.finalizado_em, signatarios: (e.signatarios ?? []) as SignatarioDado[] })),
+        pessoas: [t.clientes_transacoes_cliente_idToclientes, ...compradoresDe(t)].filter((x) => x !== null)
+      };
+    }),
+    externas.map((e) => {
+      const t = vendaPorId.get(e.transacao_id)!;
+      const signatarios = (e.signatarios ?? []) as SignatarioDado[];
+      // finalizado faltando alguém não conta no tempo "até a última assinatura"
+      const status = signatarios.every((s) => s.assinado_em) ? "assinado" : "incompleto";
+      return {
+        codigo: t.id_legado ?? "sem número",
+        transacaoId: t.id,
+        envio: { status, criadoEm: e.criado_em, finalizadoEm: e.finalizado_em, signatarios },
         pessoas: [t.clientes_transacoes_cliente_idToclientes, ...compradoresDe(t)].filter((x) => x !== null)
       };
     })

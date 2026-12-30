@@ -116,6 +116,7 @@ export function QuadroContratos({ indicadores: i, perfil }: { indicadores: Indic
       <p className="text-[11px] text-gray-400 mb-3">
         {plural(i.total, "contrato feito", "contratos feitos")} pelo sistema: {s("em_edicao")} em edição, {s("definitivo")} definitivo(s), {s("em_assinatura")} em assinatura, {s("assinado")} assinado(s), {s("cancelado")} cancelado(s). Histórico todo,
         não segue o período acima.
+        {i.foraDoSistema > 0 && <> As contas de assinatura incluem também {plural(i.foraDoSistema, "contrato assinado", "contratos assinados")} na Clicksign fora do sistema.</>}
       </p>
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-5">

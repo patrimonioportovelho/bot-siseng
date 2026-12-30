@@ -125,7 +125,39 @@ const CAMPOS_ADMINISTRACAO: [string, string, Tipo][] = [
   ["excluido", "Cadastro apagado", "simnao"]
 ];
 
-export const historicoDaTransacao = (transacaoId: string, movimentacaoIds: string[]) => historicoDe(transacaoId, movimentacaoIds, CAMPOS_TRANSACAO);
+export async function historicoDaTransacao(transacaoId: string, movimentacaoIds: string[]): Promise<ItemHistorico[]> {
+  const [logs, assinaturas] = await Promise.all([historicoDe(transacaoId, movimentacaoIds, CAMPOS_TRANSACAO), assinaturasExternas(transacaoId)]);
+  return [...logs, ...assinaturas].sort((a, b) => b.quando.localeCompare(a.quando));
+}
+
+const DOCUMENTO_ASSINADO: Record<string, string> = {
+  contrato: "Contrato assinado",
+  preliminar: "Contrato preliminar assinado",
+  aditivo: "Aditivo assinado",
+  distrato: "Distrato assinado",
+  complemento: "Assinatura complementar do contrato",
+  versao_anterior: "Versão anterior do contrato assinada"
+};
+const dataHora = (d: Date) => d.toLocaleString("pt-BR", { timeZone: "America/Porto_Velho", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+
+// Contratos assinados fora do fluxo do sistema (pastas antigas): quem assinou, como e quando.
+async function assinaturasExternas(transacaoId: string): Promise<ItemHistorico[]> {
+  const docs = await prisma.contratos_assinaturas_externas.findMany({ where: { transacao_id: transacaoId } });
+  return docs.map((d) => {
+    const signatarios = (d.signatarios ?? []) as { nome: string; papel: string; assinado_em: string | null }[];
+    return {
+      id: d.id,
+      quando: d.finalizado_em.toISOString(),
+      quem: d.plataforma,
+      acao: signatarios.every((s) => s.assinado_em) ? (DOCUMENTO_ASSINADO[d.tipo] ?? "Documento assinado") : "Documento encerrado sem todas as assinaturas",
+      detalhes: [
+        d.titulo,
+        `Enviado em ${dataHora(d.criado_em)} · ${signatarios.filter((s) => s.assinado_em).length} de ${signatarios.length} assinaram`,
+        ...signatarios.map((s) => `${s.nome} (${s.papel}): ${s.assinado_em ? `assinou em ${dataHora(new Date(s.assinado_em))}` : "não assinou"}`)
+      ]
+    };
+  });
+}
 export const historicoDaAdministracao = (admId: string, movimentacaoIds: string[]) => historicoDe(admId, movimentacaoIds, CAMPOS_ADMINISTRACAO);
 
 async function historicoDe(entidadeId: string, movimentacaoIds: string[], campos: [string, string, Tipo][]): Promise<ItemHistorico[]> {

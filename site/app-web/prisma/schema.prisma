@@ -2586,6 +2586,23 @@ model contratos_cv_assinaturas {
   @@index([documento_id], map: "idx_contratos_cv_assinaturas_documento")
 }
 
+/// Assinaturas de contratos feitos fora do fluxo do sistema (Clicksign das pastas antigas). Só leitura no portal.
+model contratos_assinaturas_externas {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  transacao_id  String   @db.Uuid
+  documento_id  String   @unique
+  plataforma    String   @default("Clicksign")
+  /// contrato | preliminar | aditivo | distrato | complemento | versao_anterior
+  tipo          String
+  titulo        String
+  criado_em     DateTime @db.Timestamptz(6)
+  finalizado_em DateTime @db.Timestamptz(6)
+  signatarios   Json     @default("[]")
+  importado_em  DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([transacao_id], map: "idx_contratos_assinaturas_externas_transacao")
+}
+
 /// Pedido de distrato de compra e venda feito pelo corretor no portal e decidido pelo administrativo.
 /// status_anterior/andamento_anterior guardam como a venda estava, para voltar se o pedido for recusado.
 model transacoes_distratos {

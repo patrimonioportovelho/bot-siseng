@@ -1,7 +1,7 @@
 import type { acm_amostras } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { enderecosDasFotos } from "@/lib/acm/servidor";
-import { FAIXAS, type Base, type Faixa } from "@/lib/acm/calculo";
+import { FAIXAS, baseInicial, type Base, type Faixa } from "@/lib/acm/calculo";
 import { fichaDoJson } from "@/lib/gestoes/ficha";
 
 // Tudo o que a aba "Estudo de mercado" mostra, já em tipos simples para ir ao navegador.
@@ -123,7 +123,7 @@ export async function carregarEstudo(gestaoId: string, quem: { parceiroId: strin
       vagas: im.vagas,
       fotoUrl: im.foto_caminho ? (fotos.get(im.foto_caminho) ?? null) : null
     },
-    base: (estudo?.base as Base) ?? "construida",
+    base: (estudo?.base as Base) ?? baseInicial(im.tipo_imovel),
     pct: porFaixa((id, padrao) => n(estudo?.[`pct_${id}`]) ?? padrao),
     valor: porFaixa((id) => n(estudo?.[`valor_${id}`])),
     mostrar: porFaixa((id) => estudo?.[`mostrar_${id}`] ?? id !== "otimista"),

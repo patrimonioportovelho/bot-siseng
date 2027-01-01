@@ -12,6 +12,8 @@ export const FAIXAS: { id: Faixa; rotulo: string; texto: string; pct: number }[]
 export const ROTULO_BASE: Record<Base, string> = { construida: "Área construída", total: "Área total" };
 
 type ComArea = { area_construida: number | null; area_total: number | null };
+// terreno e imóvel rural se comparam pela área do terreno
+export const baseInicial = (tipo: string | null | undefined): Base => (/^(terreno|lote|ch[áa]cara|s[íi]tio|fazenda)/i.test(tipo?.trim() ?? "") ? "total" : "construida");
 export const areaDe = (x: ComArea, base: Base) => (base === "construida" ? x.area_construida : x.area_total) ?? null;
 export const valorPorM2 = (x: ComArea & { valor: number }, base: Base) => {
   const area = areaDe(x, base);

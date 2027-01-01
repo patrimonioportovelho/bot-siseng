@@ -126,7 +126,7 @@ export function AmostraForm({
           </select>
         </Rotulado>
         {campo("area_construida", "Área construída (m²)", { inputMode: "decimal" })}
-        {campo("area_total", "Área total (m²)", { inputMode: "decimal" })}
+        {campo("area_total", "Terreno / área total (m²)", { inputMode: "decimal" })}
         {campo("dormitorios", "Dormitórios", { inputMode: "numeric" })}
         {campo("suites", "Suítes", { inputMode: "numeric" })}
         {campo("banheiros", "Banheiros", { inputMode: "numeric" })}

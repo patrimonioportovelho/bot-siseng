@@ -137,7 +137,7 @@ export function EstudoMercado({ area, gestaoId, dados }: { area: Area; gestaoId:
             {(
               [
                 ["area_construida", "Área construída (m²)"],
-                ["area_total", "Área total (m²)"],
+                ["area_total", "Terreno / área total (m²)"],
                 ["dormitorios", "Dormitórios"],
                 ["suites", "Suítes"],
                 ["banheiros", "Banheiros"],

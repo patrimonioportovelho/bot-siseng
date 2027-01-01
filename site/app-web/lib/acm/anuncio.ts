@@ -67,7 +67,7 @@ const numero = (v: unknown) => {
 };
 
 function doLd(blocos: string[]) {
-  const r: Partial<DadosDoAnuncio> = {};
+  const r: Partial<DadosDoAnuncio> & { descricao?: string } = {};
   for (const bloco of blocos) {
     let json: unknown;
     try {
@@ -89,6 +89,7 @@ function doLd(blocos: string[]) {
           if (partes.length) r.endereco = partes.join(" - ");
         }
       }
+      if (typeof o.description === "string") r.descricao = `${r.descricao ?? ""}\n${o.description}`.slice(0, 8000);
       const area = o.floorSize as Obj | undefined;
       if (r.area_construida == null && area) r.area_construida = numero(area.value ?? area);
       if (r.dormitorios == null) r.dormitorios = numero(o.numberOfBedrooms) ?? undefined;
@@ -110,6 +111,12 @@ function quantidade(t: string, palavras: string) {
 }
 function areaRotulada(t: string, rotulos: string) {
   const m = new RegExp(`(?:${rotulos})[ \\t]*(?:\\(m²\\))?[ \\t]*:?[ \\t]*\\n?[ \\t]*([\\d.]+(?:,\\d+)?)[ \\t]*(?:m²|m2)?`, "i").exec(t);
+  return m ? numeroBr(m[1]) : null;
+}
+// metragem escrita no meio da frase: "terreno de 360 m²", "250 m² de área construída"
+const M2 = "[ \\t]*(?:m²|m2(?![0-9])|metros quadrados)";
+function areaNaFrase(t: string, antes: string, depois: string) {
+  const m = new RegExp(`(?:${antes})(?:[ \\t]+(?:de|com|medindo))?[ \\t]*:?[ \\t]*([\\d.]+(?:,\\d+)?)${M2}`, "i").exec(t) ?? new RegExp(`([\\d.]+(?:,\\d+)?)${M2}[ \\t]+(?:${depois})`, "i").exec(t);
   return m ? numeroBr(m[1]) : null;
 }
 function dinheiro(t: string, rotulo: string) {
@@ -139,10 +146,19 @@ export function lerAnuncio(p: PaginaDeAnuncio): DadosDoAnuncio {
     }
   }
 
-  const construida = areaRotulada(t, "área construída|área útil|área privativa") ?? ld.area_construida ?? null;
-  const total = areaRotulada(t, "área total|área do terreno|tamanho do terreno");
+  const tipo = tipoDoTitulo(p.titulo ?? "");
   const solta = /([\d.]+(?:,\d+)?)\s*m²/.exec(tudo)?.[1];
   const qualquer = solta ? numeroBr(solta) : null;
+  const frases = `${tudo}\n${ld.descricao ?? ""}`;
+  const noTexto = areaNaFrase(frases, "área do terreno|terreno|lote", "de (?:área de )?terreno");
+  const obra = areaRotulada(t, "área construída") ?? areaNaFrase(frases, "área construída", "de (?:área construída|construção)|construídos");
+  // em terreno e chácara, a metragem solta do anúncio é a do terreno, não de construção
+  const semObra = tipo === "Terreno" || tipo.startsWith("Chácara");
+  const construida = semObra ? obra : (areaRotulada(t, "área construída|área útil|área privativa") ?? obra ?? ld.area_construida ?? null);
+  const total =
+    areaRotulada(t, "área total|área do terreno|tamanho do terreno") ??
+    noTexto ??
+    (semObra ? (areaRotulada(t, "tamanho|área útil|área privativa") ?? ld.area_construida ?? qualquer) : null);
 
   const olx = [linhaDepois(t, "Logradouro"), linhaDepois(t, "Bairro"), linhaDepois(t, "Município"), linhaDepois(t, "CEP")].filter(Boolean).join(" - ");
   // OLX: "Localização", rua numa linha e bairro, cidade e CEP na seguinte
@@ -157,12 +173,12 @@ export function lerAnuncio(p: PaginaDeAnuncio): DadosDoAnuncio {
   return {
     url: p.url ?? "",
     titulo: (p.titulo ?? "").replace(/\s*[|–-]\s*(OLX|Zap Imóveis|VivaReal|Imovelweb|Wimoveis|Mercado Livre|RE\/MAX)[^|]*$/i, "").trim().slice(0, 200),
-    tipo_imovel: tipoDoTitulo(p.titulo ?? ""),
+    tipo_imovel: tipo,
     endereco: (completo || local || olx || ld.endereco || corrido).trim().slice(0, 300),
     anunciado_por: (ld.anunciado_por || linhaDepois(t, "Anunciado por") || /Entre em contato com ([^!\n]{3,80})!/.exec(p.descricao ?? "")?.[1] || "").slice(0, 120),
     anunciado_em: ld.anunciado_em || "",
     valor,
-    area_construida: construida ?? (qualquer !== total ? qualquer : null),
+    area_construida: construida ?? (!semObra && qualquer !== total ? qualquer : null),
     area_total: total,
     condominio: dinheiro(t, "condomínio"),
     iptu: dinheiro(t, "iptu"),

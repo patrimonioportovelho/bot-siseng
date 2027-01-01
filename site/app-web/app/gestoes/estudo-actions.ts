@@ -6,6 +6,7 @@ import { requireAdminSession, requireEdicao } from "@/lib/auth";
 import { requirePortalSession } from "@/lib/portal-auth";
 import { ruaEBairro } from "@/lib/acm/endereco";
 import { localizarAmostra } from "@/lib/acm/localizar";
+import { baseInicial } from "@/lib/acm/calculo";
 import { cidadeDoIbge } from "@/lib/imoveis/ibge";
 import { amostraParaTela, type AmostraTela } from "@/lib/acm/dados";
 import { enderecosDasFotos, guardarFoto, guardarFotoDoLink, lerLink } from "@/lib/acm/servidor";
@@ -56,7 +57,10 @@ const arquivoDe = async (f: FormData) => {
   return guardarFoto(Buffer.from(await a.arrayBuffer()));
 };
 
-const estudoDa = (gestaoId: string, a: Ator) => prisma.estudos_mercado.upsert({ where: { gestao_id: gestaoId }, create: { gestao_id: gestaoId, criado_por: a.parceiroId }, update: {}, select: { id: true } });
+async function estudoDa(gestaoId: string, a: Ator) {
+  const g = await prisma.gestoes.findUnique({ where: { id: gestaoId }, select: { imoveis: { select: { tipo_imovel: true } } } });
+  return prisma.estudos_mercado.upsert({ where: { gestao_id: gestaoId }, create: { gestao_id: gestaoId, criado_por: a.parceiroId, base: baseInicial(g?.imoveis.tipo_imovel) }, update: {}, select: { id: true } });
+}
 
 async function incluir(gestaoId: string, a: Ator, amostraId: string) {
   const estudo = await estudoDa(gestaoId, a);

@@ -5,6 +5,7 @@ export type PaginaDeAnuncio = { url?: string; titulo?: string; foto?: string; de
 export type DadosDoAnuncio = {
   url: string;
   titulo: string;
+  tipo_imovel: string; // uma das opções de TIPOS_AMOSTRA, ou vazio
   endereco: string;
   anunciado_por: string;
   anunciado_em: string; // AAAA-MM-DD
@@ -19,6 +20,32 @@ export type DadosDoAnuncio = {
   vagas: number | null;
   foto: string;
 };
+
+// o tipo sai do título; vale o que aparece primeiro ("Terreno em condomínio" é terreno)
+const TIPOS_NO_TITULO: [string, RegExp][] = [
+  ["Casa de condomínio", /casas? (?:de|em) condom[íi]nio/i],
+  ["Casa", /\bcasas?\b/i],
+  ["Sobrado", /\bsobrados?\b/i],
+  ["Apartamento", /\bapartamentos?\b|\bapto\b/i],
+  ["Cobertura", /\bcoberturas?\b/i],
+  ["Kitnet", /\bkit(?:i?net(?:e)?)\b/i],
+  ["Studio", /\bst[úu]dios?\b/i],
+  ["Terreno", /\bterrenos?\b|\blotes?\b/i],
+  ["Chácara / Sítio / Fazenda", /\bch[áa]caras?\b|\bs[íi]tios?\b|\bfazendas?\b/i],
+  ["Sala comercial", /\bsalas? comercia(?:l|is)\b/i],
+  ["Loja / Ponto comercial", /\blojas?\b|\bpontos? comercia(?:l|is)\b/i],
+  ["Galpão", /\bgalp(?:ão|ões)(?![a-zà-ú])/i],
+  ["Prédio", /\bpr[ée]dios?\b/i]
+];
+function tipoDoTitulo(titulo: string) {
+  let melhor = "";
+  let onde = Infinity;
+  for (const [tipo, padrao] of TIPOS_NO_TITULO) {
+    const i = titulo.search(padrao);
+    if (i >= 0 && i < onde) [melhor, onde] = [tipo, i];
+  }
+  return melhor;
+}
 
 const numeroBr = (t: string) => {
   const n = Number(t.replace(/\./g, "").replace(",", "."));
@@ -86,7 +113,7 @@ function areaRotulada(t: string, rotulos: string) {
   return m ? numeroBr(m[1]) : null;
 }
 function dinheiro(t: string, rotulo: string) {
-  const m = new RegExp(`(?:${rotulo})[ \\t]*:?[ \\t]*\\n?[ \\t]*R\\$[ \\t]*([\\d.]+(?:,\\d{2})?)`, "i").exec(t);
+  const m = new RegExp(`(?:${rotulo})[ \\t]*:?\\s*R\\$[ \\t]*([\\d.]+(?:,\\d{2})?)`, "i").exec(t);
   return m ? numeroBr(m[1]) : null;
 }
 // rótulo numa linha, resposta na seguinte (é como a OLX mostra o endereço)
@@ -122,13 +149,17 @@ export function lerAnuncio(p: PaginaDeAnuncio): DadosDoAnuncio {
   const bloco = /(?:^|\n)Localização\n([^\n]{3,120})\n([^\n]{3,120})/.exec(t);
   const local = bloco && /,|^(Rua|Avenida|Av\.|Travessa|Estrada|Rodovia|Alameda)\b/i.test(bloco[1]) ? [bloco[1].replace(/\s+-\s+(?:de\s+\d|até\s+\d|lado\s+(?:par|[íi]mpar)).*$/i, ""), /exibir no mapa/i.test(bloco[2]) ? "" : bloco[2]].filter(Boolean).join(" - ") : "";
 
+  // ZAP e VivaReal: "Localização" e, logo abaixo, o endereço inteiro numa linha: "Rua X - Bairro, Cidade - UF"
+  const completo = /(?:^|\n)Localização\n+[ \t]*([^\n]{3,160}?,[^\n,]{2,60} - [A-Z]{2})[ \t]*(?:\n|$)/.exec(t)?.[1] ?? "";
+
   const corrido = /((?:Rua|Avenida|Av\.|Travessa|Estrada|Rodovia|Alameda)\s+[^\n]{3,90})/.exec(t)?.[1] ?? "";
 
   return {
     url: p.url ?? "",
     titulo: (p.titulo ?? "").replace(/\s*[|–-]\s*(OLX|Zap Imóveis|VivaReal|Imovelweb|Wimoveis|Mercado Livre|RE\/MAX)[^|]*$/i, "").trim().slice(0, 200),
-    endereco: (local || olx || ld.endereco || corrido).trim().slice(0, 300),
-    anunciado_por: (ld.anunciado_por || linhaDepois(t, "Anunciado por")).slice(0, 120),
+    tipo_imovel: tipoDoTitulo(p.titulo ?? ""),
+    endereco: (completo || local || olx || ld.endereco || corrido).trim().slice(0, 300),
+    anunciado_por: (ld.anunciado_por || linhaDepois(t, "Anunciado por") || /Entre em contato com ([^!\n]{3,80})!/.exec(p.descricao ?? "")?.[1] || "").slice(0, 120),
     anunciado_em: ld.anunciado_em || "",
     valor,
     area_construida: construida ?? (qualquer !== total ? qualquer : null),
@@ -145,8 +176,8 @@ export function lerAnuncio(p: PaginaDeAnuncio): DadosDoAnuncio {
 
 // Botão que o corretor arrasta para a barra de favoritos: com o anúncio aberto, manda o que está na tela para o
 // SisEng (no endereço depois do "#", que não vai para o servidor).
-export const botaoDeCaptura = (origem: string) =>
+export const botaoDeCaptura = (destino: string) =>
   `javascript:(()=>{const m=p=>document.querySelector('meta[property="'+p+'"],meta[name="'+p+'"]')?.content||"";` +
   `const d={url:location.href,titulo:m("og:title")||document.title,foto:m("og:image"),descricao:m("og:description").slice(0,2000),` +
   `ld:[...document.querySelectorAll('script[type="application/ld+json"]')].map(s=>s.textContent).filter(s=>s.length<30000).slice(0,8),` +
-  `texto:document.body.innerText.slice(0,14000)};window.open("${origem}/portal/amostra#"+encodeURIComponent(JSON.stringify(d)),"_blank")})()`;
+  `texto:document.body.innerText.slice(0,14000)};window.open("${destino}#"+encodeURIComponent(JSON.stringify(d)),"_blank")})()`;

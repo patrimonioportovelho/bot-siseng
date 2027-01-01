@@ -8,9 +8,10 @@ import { AmostraForm, CAMPO, Rotulado, type AmostraInicial } from "@/components/
 import { lerAnuncio, type PaginaDeAnuncio } from "@/lib/acm/anuncio";
 import { salvarAmostraAction } from "@/app/gestoes/estudo-actions";
 
-const ULTIMO = "sis-acm-ultimo";
+import { CHAVE_ULTIMO_ESTUDO } from "@/lib/acm/opcoes";
 
-export function CapturarAmostra({ etiquetas }: { etiquetas: { id: string; rotulo: string }[] }) {
+export function CapturarAmostra({ etiquetas, area }: { etiquetas: { id: string; rotulo: string }[]; area: "portal" | "admin" }) {
+  const base = area === "portal" ? "/portal/gestao" : "/gestoes";
   const router = useRouter();
   const [inicial, setInicial] = useState<AmostraInicial | null | undefined>(undefined);
   const [destino, setDestino] = useState("");
@@ -24,7 +25,7 @@ export function CapturarAmostra({ etiquetas }: { etiquetas: { id: string; rotulo
       setInicial(null);
     }
     try {
-      const ultimo = window.localStorage.getItem(ULTIMO);
+      const ultimo = window.localStorage.getItem(CHAVE_ULTIMO_ESTUDO);
       if (ultimo && etiquetas.some((e) => e.id === ultimo)) setDestino(ultimo);
     } catch {
       // sem armazenamento: escolhe na lista
@@ -49,16 +50,16 @@ export function CapturarAmostra({ etiquetas }: { etiquetas: { id: string; rotulo
       <AmostraForm
         inicial={inicial}
         rotuloSalvar={destino ? "Salvar e incluir no estudo" : "Salvar no banco"}
-        aoCancelar={() => router.push("/portal/gestao")}
+        aoCancelar={() => router.push(base)}
         aoSalvar={async (f) => {
-          const r = await salvarAmostraAction("portal", destino || null, f);
+          const r = await salvarAmostraAction(area, destino || null, f);
           if (r.ok) {
             try {
-              if (destino) window.localStorage.setItem(ULTIMO, destino);
+              if (destino) window.localStorage.setItem(CHAVE_ULTIMO_ESTUDO, destino);
             } catch {
               // ignora
             }
-            router.push(destino ? `/portal/gestao/${destino}?aba=estudo` : "/portal/gestao");
+            router.push(destino ? `${base}/${destino}?aba=estudo` : base);
           }
           return r;
         }}

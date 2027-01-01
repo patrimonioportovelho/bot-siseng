@@ -11,3 +11,6 @@ export function numeroDigitado(texto: string): number | null {
 }
 
 export const paraCampo = (n: number | null | undefined) => (n === null || n === undefined ? "" : n.toLocaleString("pt-BR", { maximumFractionDigits: 2 }));
+
+// navegador: último estudo aberto, para a tela do botão já vir com ele escolhido
+export const CHAVE_ULTIMO_ESTUDO = "sis-acm-ultimo";

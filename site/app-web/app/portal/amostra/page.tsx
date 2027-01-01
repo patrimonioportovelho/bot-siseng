@@ -22,7 +22,7 @@ export default async function PortalAmostraPage() {
           ← Voltar para Gestão dos Imóveis
         </Link>
         <div className="text-lg font-bold text-gray-900">Amostra para o estudo de mercado</div>
-        <CapturarAmostra etiquetas={gestoes.map((g) => ({ id: g.id, rotulo: `${g.imoveis.endereco ?? g.imoveis.id_legado ?? "Imóvel"} — ${g.clientes.nome}` }))} />
+        <CapturarAmostra area="portal" etiquetas={gestoes.map((g) => ({ id: g.id, rotulo: `${g.imoveis.endereco ?? g.imoveis.id_legado ?? "Imóvel"} — ${g.clientes.nome}` }))} />
       </div>
     </div>
   );

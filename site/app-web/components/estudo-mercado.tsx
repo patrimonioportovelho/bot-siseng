@@ -6,7 +6,7 @@ import { AmostraForm, BTN_NEUTRO, BTN_PRINCIPAL, CAMPO, Rotulado, reduzirFoto, t
 import { Secao } from "@/components/etiqueta-campos";
 import { botaoDeCaptura, lerAnuncio, type DadosDoAnuncio } from "@/lib/acm/anuncio";
 import { FAIXAS, ROTULO_BASE, areaDe, calcular, destoa, valorPorM2, type Base, type Faixa } from "@/lib/acm/calculo";
-import { numeroDigitado, paraCampo } from "@/lib/acm/opcoes";
+import { CHAVE_ULTIMO_ESTUDO, numeroDigitado, paraCampo } from "@/lib/acm/opcoes";
 import type { AmostraTela, EstudoTela } from "@/lib/acm/dados";
 import { formatMoeda } from "@/lib/format";
 import {
@@ -103,6 +103,14 @@ export function EstudoMercado({ area, gestaoId, dados }: { area: Area; gestaoId:
     return f;
   }
   const salvarEstudo = () => fazer("estudo", () => salvarEstudoAction(area, gestaoId, dadosDoEstudo()));
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(CHAVE_ULTIMO_ESTUDO, gestaoId);
+    } catch {
+      // sem armazenamento: a pessoa escolhe na lista
+    }
+  }, [gestaoId]);
 
   async function gerarPdf() {
     // a janela abre já no clique, senão o navegador bloqueia
@@ -251,7 +259,7 @@ export function EstudoMercado({ area, gestaoId, dados }: { area: Area; gestaoId:
             />
           </div>
         )}
-        <BotaoDoNavegador />
+        <BotaoDoNavegador area={area} />
       </Secao>
 
       <Secao titulo="Valores" subtitulo="Média do preço por m² das amostras, ajustada e multiplicada pela área do imóvel">
@@ -338,6 +346,45 @@ export function EstudoMercado({ area, gestaoId, dados }: { area: Area; gestaoId:
   );
 }
 
+// O favorito que manda o anúncio aberto para o SisEng. No administrativo ele abre a tela do administrativo.
+function FavoritoSisEng({ area }: { area: Area }) {
+  const link = useRef<HTMLAnchorElement>(null);
+  // o React não aceita "javascript:" direto no atributo
+  useEffect(() => {
+    link.current?.setAttribute("href", botaoDeCaptura(`${window.location.origin}${area === "portal" ? "/portal" : "/gestoes"}/amostra`));
+  }, [area]);
+  return (
+    <a ref={link} onClick={(e) => e.preventDefault()} className="inline-block bg-primary text-white rounded-lg px-3 py-1.5 font-semibold cursor-grab">
+      {area === "portal" ? "Enviar para o SisEng" : "Enviar para o SisEng (ADM)"}
+    </a>
+  );
+}
+
+// Como usar o favorito: aparece quando o portal recusa o link e no rodapé das amostras.
+function PassosDoBotao({ area, url }: { area: Area; url?: string }) {
+  return (
+    <ol className="list-decimal pl-4 flex flex-col gap-1.5">
+      <li>
+        Só na primeira vez, no computador: arraste este botão para a barra de favoritos do Chrome (se ela não aparece, aperte Ctrl+Shift+B).
+        <div className="mt-1">
+          <FavoritoSisEng area={area} />
+        </div>
+      </li>
+      <li>
+        {url && /^https?:\/\//i.test(url) ? (
+          <a href={url} target="_blank" rel="noopener noreferrer" className="text-primary font-semibold underline">
+            Abra o anúncio
+          </a>
+        ) : (
+          "Abra o anúncio no portal"
+        )}
+        .
+      </li>
+      <li>Com o anúncio na tela, clique no favorito. O SisEng abre com os dados e a foto para você conferir e salvar.</li>
+    </ol>
+  );
+}
+
 function PorLink({ area, aoLer }: { area: Area; aoLer: (d: DadosDoAnuncio) => void }) {
   const [url, setUrl] = useState("");
   const [erro, setErro] = useState("");
@@ -361,7 +408,13 @@ function PorLink({ area, aoLer }: { area: Area; aoLer: (d: DadosDoAnuncio) => vo
       <button type="submit" disabled={lendo} className={BTN_PRINCIPAL}>
         {lendo ? "Lendo..." : "Buscar"}
       </button>
-      {erro && <p className="text-xs text-amber-700 w-full">{erro}</p>}
+      {erro && (
+        <div className="w-full text-xs border border-amber-300 bg-amber-50 rounded-lg p-3 flex flex-col gap-2 text-gray-700">
+          <p className="font-semibold text-amber-800">{erro}</p>
+          <PassosDoBotao area={area} url={url} />
+          <p>No celular, use “Colar o anúncio”.</p>
+        </div>
+      )}
     </form>
   );
 }
@@ -464,21 +517,13 @@ function DoSistemaLista({ area, gestaoId, usar }: { area: Area; gestaoId: string
   );
 }
 
-function BotaoDoNavegador() {
-  const link = useRef<HTMLAnchorElement>(null);
-  // o React não aceita "javascript:" direto no atributo
-  useEffect(() => {
-    link.current?.setAttribute("href", botaoDeCaptura(window.location.origin));
-  }, []);
+function BotaoDoNavegador({ area }: { area: Area }) {
   return (
     <details className="mt-3 text-xs text-gray-600">
-      <summary className="cursor-pointer text-primary font-semibold">Botão do navegador: para portais que não deixam ler o link (OLX, VivaReal)</summary>
+      <summary className="cursor-pointer text-primary font-semibold">Botão do navegador: preenche o anúncio com um clique (OLX, ZAP, VivaReal)</summary>
       <div className="mt-2 flex flex-col gap-2">
-        <p>No computador, arraste o botão abaixo para a barra de favoritos do Chrome (se ela não aparece, aperte Ctrl+Shift+B). É uma vez só.</p>
-        <a ref={link} onClick={(e) => e.preventDefault()} className="self-start bg-primary text-white rounded-lg px-3 py-1.5 font-semibold cursor-grab">
-          Enviar para o SisEng
-        </a>
-        <p>Depois, com um anúncio aberto, clique nele: o SisEng abre com endereço, valor, área e foto para você conferir. No celular, use “Colar o anúncio”.</p>
+        <PassosDoBotao area={area} />
+        <p>No celular, use “Colar o anúncio”.</p>
       </div>
     </details>
   );

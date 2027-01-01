@@ -5,6 +5,8 @@ import { prisma } from "@/lib/prisma";
 import { formatMoeda } from "@/lib/format";
 import { lojasSelecionadas, whereLojaFiltro } from "@/lib/lojas/filtro";
 import { ORIGEM_EXTERNO } from "@/lib/imoveis/externo";
+import { ImoveisQuadro } from "@/components/imoveis-quadro";
+import { cardsDeImovel } from "@/lib/imoveis/cards";
 
 export const dynamic = "force-dynamic";
 
@@ -13,13 +15,27 @@ const PAGE_SIZE = 50;
 export default async function ImoveisPage({
   searchParams
 }: {
-  searchParams: Promise<{ q?: string; page?: string; excluido?: string; externos?: string }>;
+  searchParams: Promise<{ q?: string; page?: string; excluido?: string; externos?: string; vista?: string }>;
 }) {
-  const { q, page: pageParam, excluido, externos } = await searchParams;
+  const { q, page: pageParam, excluido, externos, vista } = await searchParams;
+  // o quadro é o padrão; a lista continua disponível
+  const emLista = vista === "lista";
   const soExternos = externos === "1";
   const termo = (q ?? "").trim();
   const page = Math.max(1, Number(pageParam ?? "1") || 1);
   const lojasFiltro = await lojasSelecionadas();
+
+  if (!emLista) {
+    const cards = await cardsDeImovel({ excluido: false, AND: [whereLojaFiltro(lojasFiltro)] });
+    return (
+      <div>
+        <Topbar />
+        {excluido === "1" && <AvisoApagado />}
+        <Cabecalho titulo={`Imóveis (${cards.length})`} emLista={false} />
+        <ImoveisQuadro cards={cards} buscaInicial={termo} externosInicial={soExternos} />
+      </div>
+    );
+  }
 
   const where = {
     excluido: false,
@@ -68,17 +84,15 @@ export default async function ImoveisPage({
     <div>
       <Topbar />
 
-      {excluido === "1" && (
-        <div className="bg-green-50 border border-green-200 text-green-700 text-xs rounded-lg px-3 py-2 mb-4">
-          Cadastro apagado com sucesso.
-        </div>
-      )}
+      {excluido === "1" && <AvisoApagado />}
+
+      <Cabecalho titulo={`Imóveis (${total})`} emLista />
 
       <div className="bg-white border border-gray-200 rounded-xl p-4">
-        <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
-          <div className="text-sm font-bold text-gray-800">Imóveis ({total})</div>
+        <div className="flex items-center justify-end mb-3 flex-wrap gap-2">
           <div className="flex gap-2 flex-wrap">
             <form className="flex gap-2 flex-wrap">
+              <input type="hidden" name="vista" value="lista" />
               {soExternos && <input type="hidden" name="externos" value="1" />}
               <input
                 type="text"
@@ -91,21 +105,12 @@ export default async function ImoveisPage({
                 Buscar
               </button>
             </form>
-            <Link href="/imoveis/mapa" className="text-xs bg-white border border-gray-300 text-gray-600 rounded-lg px-3 py-1.5 font-semibold whitespace-nowrap">
-              Mapa
-            </Link>
             <Link
-              href={soExternos ? "/imoveis" : "/imoveis?externos=1"}
+              href={soExternos ? "/imoveis?vista=lista" : "/imoveis?vista=lista&externos=1"}
               title="Imóveis de fora, que entraram por propostas"
               className={`text-xs rounded-lg px-3 py-1.5 font-semibold border whitespace-nowrap ${soExternos ? "bg-gray-800 text-white border-gray-800" : "bg-white border-gray-300 text-gray-600"}`}
             >
               {soExternos ? "✓ Externos" : "Externos"}
-            </Link>
-            <Link
-              href="/imoveis/novo"
-              className="text-xs bg-primary text-white rounded-lg px-3 py-1.5 font-semibold whitespace-nowrap"
-            >
-              + Adicionar imóvel
             </Link>
           </div>
         </div>
@@ -154,7 +159,32 @@ export default async function ImoveisPage({
           )}
         </div>
 
-        <Pagination page={page} totalPages={totalPages} basePath="/imoveis" q={termo} extraParams={{ externos: soExternos ? "1" : undefined }} />
+        <Pagination page={page} totalPages={totalPages} basePath="/imoveis" q={termo} extraParams={{ vista: "lista", externos: soExternos ? "1" : undefined }} />
+      </div>
+    </div>
+  );
+}
+
+function AvisoApagado() {
+  return <div className="bg-green-50 border border-green-200 text-green-700 text-xs rounded-lg px-3 py-2 mb-4">Cadastro apagado com sucesso.</div>;
+}
+
+// Título, troca entre quadro e lista, mapa e novo cadastro — iguais nas duas vistas.
+function Cabecalho({ titulo, emLista }: { titulo: string; emLista: boolean }) {
+  const secundario = "text-xs bg-white border border-gray-300 text-gray-600 rounded-lg px-3 py-1.5 font-semibold whitespace-nowrap";
+  return (
+    <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
+      <div className="text-sm font-bold text-gray-800">{titulo}</div>
+      <div className="flex gap-2 flex-wrap">
+        <Link href={emLista ? "/imoveis" : "/imoveis?vista=lista"} className={secundario}>
+          {emLista ? "Ver em quadro" : "Ver em lista"}
+        </Link>
+        <Link href="/imoveis/mapa" className={secundario}>
+          Mapa
+        </Link>
+        <Link href="/imoveis/novo" className="text-xs bg-primary text-white rounded-lg px-3 py-1.5 font-semibold whitespace-nowrap">
+          + Adicionar imóvel
+        </Link>
       </div>
     </div>
   );

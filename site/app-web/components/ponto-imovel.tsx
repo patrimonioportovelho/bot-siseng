@@ -34,6 +34,7 @@ export function PontoImovel({
   useEffect(() => {
     let vivo = true;
     let mapa: import("leaflet").Map | null = null;
+    let tamanho: ResizeObserver | null = null;
     (async () => {
       const modulo = await import("leaflet");
       const L = ((modulo as unknown as { default?: typeof modulo }).default ?? modulo) as typeof modulo;
@@ -59,10 +60,20 @@ export function PontoImovel({
             .catch(() => {});
         });
       }
+      // dentro de uma aba fechada o mapa nasce sem tamanho: recalcula quando aparece
+      let escondido = alvo.current.clientWidth === 0;
+      tamanho = new ResizeObserver(() => {
+        if (!mapa || !alvo.current?.clientWidth) return;
+        mapa.invalidateSize();
+        if (escondido) mapa.setView(aqui, temPonto ? 17 : 12);
+        escondido = false;
+      });
+      tamanho.observe(alvo.current);
       await montarFundos(L, mapa, () => vivo);
     })();
     return () => {
       vivo = false;
+      tamanho?.disconnect();
       mapa?.remove();
     };
   }, [latitude, longitude, temPonto, podeEditar]);

@@ -175,6 +175,12 @@ export async function criarImovelAction(_prev: unknown, formData: FormData): Pro
   redirect(`/imoveis/${novo.id}?salvo=1`);
 }
 
+// para o histórico do imóvel mostrar a troca de proprietário
+async function nomesDosProprietarios(imovelId: string): Promise<string> {
+  const vinculos = await prisma.imoveis_proprietarios.findMany({ where: { imovel_id: imovelId }, orderBy: { ordem: "asc" }, select: { clientes: { select: { nome: true } } } });
+  return vinculos.map((v) => v.clientes.nome).join(", ");
+}
+
 export async function atualizarImovelAction(_prev: unknown, formData: FormData): Promise<ResultadoFormulario> {
   await requireEdicao("imoveis");
 
@@ -192,7 +198,9 @@ export async function atualizarImovelAction(_prev: unknown, formData: FormData):
       })
       .catch((erro) => registrarEJogarErro({ entidadeTipo: "imoveis", entidadeId: id, acao: "editar", erro }));
 
+    const donosAntes = await nomesDosProprietarios(id);
     await sincronizarProprietarios(id, formData);
+    const donosDepois = await nomesDosProprietarios(id);
     // só procura de novo quando o endereço ou a inscrição mudaram, ou o imóvel ainda não foi procurado
     const mudouOnde = (["inscricao", "cidade_id", "endereco", "rua", "n_predial"] as const).some((c) => antes[c] !== depois[c]);
     if (mudouOnde || !antes.localizacao_origem) await atualizarLocalizacao(id, 4000);
@@ -201,8 +209,8 @@ export async function atualizarImovelAction(_prev: unknown, formData: FormData):
       entidadeTipo: "imoveis",
       entidadeId: id,
       acao: "editar",
-      dadosAntes: antes,
-      dadosDepois: depois
+      dadosAntes: { ...antes, proprietarios: donosAntes },
+      dadosDepois: { ...depois, proprietarios: donosDepois }
     });
   } catch (erro) {
     return { erro: mensagemDeErro(erro) };

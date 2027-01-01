@@ -5,7 +5,7 @@ import { formatDataCalendario, formatMoeda, formatPercentual } from "@/lib/forma
 // Só leitura.
 export type ItemHistorico = { id: string; quando: string; quem: string | null; acao: string; detalhes: string[] };
 
-type Tipo = "texto" | "moeda" | "percentual" | "data" | "simnao" | "pessoa" | "loja" | "troca" | "lista";
+export type Tipo = "texto" | "moeda" | "percentual" | "data" | "simnao" | "pessoa" | "loja" | "troca" | "lista";
 const CAMPOS_TRANSACAO: [string, string, Tipo][] = [
   ["tipo", "Tipo", "texto"],
   ["status", "Status", "texto"],
@@ -84,7 +84,18 @@ const ACOES: Record<string, string> = {
   distrato_solicitado: "Solicitou o distrato",
   distrato_aceito: "Aceitou o pedido de distrato",
   distrato_recusado: "Recusou o pedido de distrato",
-  distrato_cancelado: "Cancelou o pedido de distrato"
+  distrato_cancelado: "Cancelou o pedido de distrato",
+  apagar: "Apagou",
+  marcar_no_mapa: "Marcou o ponto no mapa",
+  tirar_do_mapa: "Tirou do mapa",
+  cadastrar_administracao: "Cadastrou a administração",
+  email_administracao_enviado: "Enviou e-mail da administração",
+  email_locacao_enviado: "Enviou e-mail da locação",
+  email_compra_venda_enviado: "Enviou e-mail da venda",
+  gerar_compra_venda: "Cadastrou a venda",
+  gerar_locacao: "Cadastrou a locação",
+  gerar_proposta_compra_venda: "Fez a proposta",
+  editar_proposta_compra_venda: "Alterou a proposta"
 };
 
 // Pedido de distrato: mostra as condições (ou a resposta do administrativo) escritas no momento.
@@ -160,7 +171,7 @@ async function assinaturasExternas(transacaoId: string): Promise<ItemHistorico[]
 }
 export const historicoDaAdministracao = (admId: string, movimentacaoIds: string[]) => historicoDe(admId, movimentacaoIds, CAMPOS_ADMINISTRACAO);
 
-async function historicoDe(entidadeId: string, movimentacaoIds: string[], campos: [string, string, Tipo][]): Promise<ItemHistorico[]> {
+export async function historicoDe(entidadeId: string, movimentacaoIds: string[], campos: [string, string, Tipo][]): Promise<ItemHistorico[]> {
   const logs = await prisma.logs_alteracao.findMany({
     where: { entidade_id: { in: [entidadeId, ...movimentacaoIds] } },
     orderBy: { criado_em: "desc" },
@@ -207,6 +218,18 @@ async function historicoDe(entidadeId: string, movimentacaoIds: string[], campos
   return logs.map((l) => {
     const movimentacao = l.entidade_id !== entidadeId;
     const base = l.acao.startsWith("gerar_") && !ACOES[l.acao] ? "Gerou documento" : (ACOES[l.acao] ?? l.acao.replace(/_/g, " "));
+    // lançamentos gerados de uma vez ficam registrados com o id da própria transação
+    const emLote = !movimentacao && l.acao === "criar" && (l.entidade_tipo === "movimentacoes" || l.entidade_tipo === "pagamentos");
+    if (emLote) {
+      const quantidade = (l.dados_depois as { quantidade?: number } | null)?.quantidade;
+      return {
+        id: l.id,
+        quando: l.criado_em.toISOString(),
+        quem: l.parceiro_id ? (nomes.get(l.parceiro_id) ?? null) : null,
+        acao: "Gerou lançamentos no financeiro",
+        detalhes: quantidade ? [`${quantidade} lançamento(s)`] : []
+      };
+    }
     return {
       id: l.id,
       quando: l.criado_em.toISOString(),

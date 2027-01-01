@@ -120,7 +120,7 @@ export function lerAnuncio(p: PaginaDeAnuncio): DadosDoAnuncio {
   const olx = [linhaDepois(t, "Logradouro"), linhaDepois(t, "Bairro"), linhaDepois(t, "Município"), linhaDepois(t, "CEP")].filter(Boolean).join(" - ");
   // OLX: "Localização", rua numa linha e bairro, cidade e CEP na seguinte
   const bloco = /(?:^|\n)Localização\n([^\n]{3,120})\n([^\n]{3,120})/.exec(t);
-  const local = bloco && /,|^(Rua|Avenida|Av\.|Travessa|Estrada|Rodovia|Alameda)\b/i.test(bloco[1]) ? [bloco[1], /exibir no mapa/i.test(bloco[2]) ? "" : bloco[2]].filter(Boolean).join(" - ") : "";
+  const local = bloco && /,|^(Rua|Avenida|Av\.|Travessa|Estrada|Rodovia|Alameda)\b/i.test(bloco[1]) ? [bloco[1].replace(/\s+-\s+(?:de\s+\d|até\s+\d|lado\s+(?:par|[íi]mpar)).*$/i, ""), /exibir no mapa/i.test(bloco[2]) ? "" : bloco[2]].filter(Boolean).join(" - ") : "";
 
   const corrido = /((?:Rua|Avenida|Av\.|Travessa|Estrada|Rodovia|Alameda)\s+[^\n]{3,90})/.exec(t)?.[1] ?? "";
 

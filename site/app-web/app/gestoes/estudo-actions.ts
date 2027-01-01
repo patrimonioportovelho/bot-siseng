@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireAdminSession, requireEdicao } from "@/lib/auth";
 import { requirePortalSession } from "@/lib/portal-auth";
+import { ruaEBairro } from "@/lib/acm/endereco";
 import { amostraParaTela, type AmostraTela } from "@/lib/acm/dados";
 import { enderecosDasFotos, guardarFoto, guardarFotoDoLink, lerLink } from "@/lib/acm/servidor";
 import { TIPOS_AMOSTRA, numeroDigitado } from "@/lib/acm/opcoes";
@@ -240,7 +241,7 @@ export async function buscarDoSistemaAction(area: Area, gestaoId: string): Promi
   const g = await daEtiqueta(a, gestaoId);
   if (!g) return { ok: false, erro: "Este imóvel não é do seu cadastro." };
   const alvo = await prisma.imoveis.findUnique({ where: { id: g.imovel_id }, select: { latitude: true, longitude: true, bairro: true, cidade_id: true } });
-  const campos = { id: true, tipo_imovel: true, rua: true, bairro: true, latitude: true, longitude: true, area_total: true, area_construida: true, dormitorios: true, banheiros: true, vagas: true, cidades: { select: { nome: true } } } as const;
+  const campos = { id: true, tipo_imovel: true, endereco: true, rua: true, n_predial: true, bairro: true, latitude: true, longitude: true, area_total: true, area_construida: true, dormitorios: true, banheiros: true, vagas: true, cidades: { select: { nome: true } } } as const;
 
   const [anunciados, vendas] = await Promise.all([
     prisma.imoveis.findMany({ where: { excluido: false, id: { not: g.imovel_id }, valor_venda: { gt: 0 } }, select: { ...campos, valor_venda: true } }),
@@ -251,7 +252,8 @@ export async function buscarDoSistemaAction(area: Area, gestaoId: string): Promi
 
   const tem = alvo?.latitude != null && alvo.longitude != null;
   const montar = (im: (typeof anunciados)[number] | NonNullable<(typeof vendas)[number]["imoveis"]>, valor: number, valor_tipo: "anunciado" | "vendido"): DoSistema | null => {
-    const endereco = [im.rua, im.bairro, im.cidades?.nome].filter(Boolean).join(" - ");
+    const { rua, bairro } = ruaEBairro(im);
+    const endereco = [rua, bairro, im.cidades?.nome].filter(Boolean).join(" - ");
     if (!endereco) return null;
     const distancia = tem && im.latitude != null && im.longitude != null ? km(alvo as { latitude: number; longitude: number }, im as { latitude: number; longitude: number }) : null;
     const perto = distancia !== null ? distancia <= 5 : !!alvo?.bairro && im.bairro === alvo.bairro;

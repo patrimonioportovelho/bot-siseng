@@ -8,7 +8,8 @@ import { GestaoWhatsapp } from "@/components/gestao-whatsapp";
 import { prisma } from "@/lib/prisma";
 import { resolverUrlDocumentoGerado } from "@/lib/supabase-admin";
 import { formatData } from "@/lib/format";
-import { labelColuna, TIPO_GESTAO_LABEL } from "@/lib/gestoes/opcoes";
+import { GestaoEtiqueta, SELECT_IMOVEL_DA_ETIQUETA } from "@/components/gestao-etiqueta";
+import { historicoDaGestao } from "@/lib/gestoes/historico";
 
 export const dynamic = "force-dynamic";
 // gerar o documento e enviar para a Clicksign fazem várias chamadas em sequência
@@ -33,8 +34,18 @@ export default async function PortalGestaoEtiquetaPage({ params,
       coluna: true,
       tipo: true,
       created_at: true,
+      updated_at: true,
+      valor_venda: true,
+      porc_honorario: true,
+      prazo_gestao_dias: true,
+      data_assinatura: true,
+      chave_posse: true,
+      chave_com: true,
+      ficha: true,
       clientes: { select: { nome: true, telefone: true } },
-      imoveis: { select: { endereco: true, id_legado: true, anuncio_id: true, anuncio_url: true } }
+      imoveis: {
+        select: { ...SELECT_IMOVEL_DA_ETIQUETA, imoveis_proprietarios: { orderBy: { ordem: "asc" }, select: { clientes: { select: { nome: true } } } } }
+      }
     }
   });
   if (!gestao) notFound();
@@ -51,6 +62,9 @@ export default async function PortalGestaoEtiquetaPage({ params,
 
   const endereco = gestao.imoveis?.endereco ?? gestao.imoveis?.id_legado ?? "Imóvel";
 
+  const historico = await historicoDaGestao(gestao.id, { interno: false });
+  const demais = gestao.imoveis.imoveis_proprietarios.map((v) => v.clientes.nome).filter((n) => n !== gestao.clientes.nome);
+
   return (
     <div className="min-h-screen bg-gray-50">
       <PortalHeader nome={session.nome} />
@@ -60,51 +74,40 @@ export default async function PortalGestaoEtiquetaPage({ params,
           ← Voltar para Gestão dos Imóveis
         </Link>
 
-        <div className="bg-white border border-gray-200 rounded-xl p-4">
-          <div className="flex items-center justify-between gap-3 flex-wrap mb-1">
-            <span className="text-sm font-bold text-gray-800">{endereco}</span>
-            <span className="text-[11px] font-semibold px-2 py-1 rounded-lg border bg-blue-50 text-blue-700 border-blue-200 whitespace-nowrap">
-              {labelColuna(gestao.coluna)}
-            </span>
-          </div>
-          <div className="text-[11px] text-gray-400">
-            {TIPO_GESTAO_LABEL[gestao.tipo] ?? "Gestão"} · {gestao.id_legado ?? gestao.id} · cadastrado em {formatData(gestao.created_at)}
-            {gestao.clientes?.nome && <> · Cliente: {gestao.clientes.nome}</>}
-          </div>
-          {gestao.imoveis?.anuncio_id && (
-            <div className="text-[11px] text-green-700 mt-1">
-              🌐 Anunciado no site · ID {gestao.imoveis.anuncio_id}
-              {gestao.imoveis.anuncio_url && (
-                <>
-                  {" · "}
-                  <a href={gestao.imoveis.anuncio_url} target="_blank" rel="noreferrer" className="text-primary underline">
-                    Abrir anúncio ↗
-                  </a>
-                </>
+        <GestaoEtiqueta
+          chave={`gestao-${gestao.id}`}
+          versao={gestao.id}
+          gestao={gestao}
+          imovel={gestao.imoveis}
+          proprietarios={[gestao.clientes.nome, ...demais]}
+          corretor={session.nome}
+          abaInicial={editar === "1" ? "documento" : undefined}
+          historico={historico}
+          documento={
+            <>
+              {urlFicha && ficha && !documento?.versoes.length && (
+                <a href={urlFicha} target="_blank" rel="noopener noreferrer" className="text-xs text-primary underline self-start">
+                  {rotuloFicha} · {ehFicha ? "gerada" : "gerado"} em {formatData(ficha.gerado_em)}
+                </a>
               )}
-            </div>
-          )}
-          {urlFicha && ficha && !documento?.versoes.length && (
-            <a href={urlFicha} target="_blank" rel="noopener noreferrer" className="text-xs text-primary underline inline-block mt-2">
-              {rotuloFicha} · {ehFicha ? "gerada" : "gerado"} em {formatData(ficha.gerado_em)}
-            </a>
-          )}
-        </div>
-
-        {documento && <GestaoDocumento area="portal" gestaoId={gestao.id} dados={documento} podeEditar abrirEditor={editar === "1"} />}
-
-        {ehFicha && (
-          <GestaoWhatsapp
-            coluna={gestao.coluna}
-            nome={gestao.clientes?.nome ?? ""}
-            telefone={gestao.clientes?.telefone ?? null}
-            endereco={endereco}
-            remetente={session.nome}
-            anuncioUrl={gestao.imoveis?.anuncio_url ?? null}
-            urlFicha={urlFicha}
-            rotuloFicha={rotuloFicha}
-          />
-        )}
+              {documento && <GestaoDocumento area="portal" gestaoId={gestao.id} dados={documento} podeEditar abrirEditor={editar === "1"} />}
+            </>
+          }
+          mensagens={
+            ehFicha ? (
+              <GestaoWhatsapp
+                coluna={gestao.coluna}
+                nome={gestao.clientes.nome}
+                telefone={gestao.clientes.telefone}
+                endereco={endereco}
+                remetente={session.nome}
+                anuncioUrl={gestao.imoveis.anuncio_url}
+                urlFicha={urlFicha}
+                rotuloFicha={rotuloFicha}
+              />
+            ) : undefined
+          }
+        />
       </div>
     </div>
   );

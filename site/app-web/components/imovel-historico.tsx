@@ -18,7 +18,7 @@ const quando = (i: ItemDoImovel) =>
     ? new Date(i.quando).toLocaleDateString("pt-BR", { timeZone: "UTC" })
     : new Date(i.quando).toLocaleString("pt-BR", { timeZone: "America/Porto_Velho", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
-export function ImovelHistorico({ itens }: { itens: ItemDoImovel[] }) {
+export function ImovelHistorico({ itens, subtitulo = "Tudo o que aconteceu com este imóvel" }: { itens: ItemDoImovel[]; subtitulo?: string }) {
   const [grupo, setGrupo] = useState<GrupoHistorico | "tudo">("tudo");
   const visiveis = grupo === "tudo" ? itens : itens.filter((i) => i.grupo === grupo);
 
@@ -26,7 +26,7 @@ export function ImovelHistorico({ itens }: { itens: ItemDoImovel[] }) {
     <div className="bg-white border border-gray-200 rounded-xl p-5">
       <div className="border-l-[3px] border-amber-400 pl-3 mb-3">
         <div className="text-sm font-bold text-primary">Histórico</div>
-        <div className="text-xs text-gray-500">Tudo o que aconteceu com este imóvel, do mais recente para o mais antigo</div>
+        <div className="text-xs text-gray-500">{subtitulo}, do mais recente para o mais antigo</div>
       </div>
       <div className="flex gap-1.5 flex-wrap mb-3">
         {GRUPOS.filter((g) => g.id === "tudo" || itens.some((i) => i.grupo === g.id)).map((g) => (

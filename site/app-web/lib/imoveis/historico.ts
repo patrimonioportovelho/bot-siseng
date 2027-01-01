@@ -1,7 +1,8 @@
 import { prisma } from "@/lib/prisma";
 import { formatMoeda } from "@/lib/format";
 import { historicoDe, historicoDaTransacao, historicoDaAdministracao, type ItemHistorico, type Tipo } from "@/lib/transacoes/historico";
-import { labelColuna as etapaDaGestao, COLUNAS_KANBAN as ETAPAS_DA_GESTAO, TIPO_GESTAO_LABEL } from "@/lib/gestoes/opcoes";
+import { labelColuna as etapaDaGestao, TIPO_GESTAO_LABEL } from "@/lib/gestoes/opcoes";
+import { CAMPOS_GESTAO, nomearEtapas } from "@/lib/gestoes/historico";
 import { labelColuna as etapaDaManutencao } from "@/lib/manutencao/opcoes";
 import { labelColuna as etapaDoMarketing } from "@/lib/marketing/opcoes";
 import { ORIGEM_CARGA_ILIST, ORIGEM_EXTERNO } from "@/lib/imoveis/externo";
@@ -37,16 +38,6 @@ const CAMPOS_IMOVEL: [string, string, Tipo][] = [
   ["descricao", "Descrição", "texto"],
   ["excluido", "Cadastro apagado", "simnao"]
 ];
-const CAMPOS_GESTAO: [string, string, Tipo][] = [
-  ["coluna", "Etapa", "texto"],
-  ["valor_venda", "Valor", "moeda"],
-  ["porc_honorario", "Honorário", "percentual"],
-  ["data_assinatura", "Data de assinatura", "data"],
-  ["prazo_gestao_meses", "Prazo (meses)", "texto"],
-  ["parceiro_id", "Corretor", "pessoa"],
-  ["chave_com", "Chave com", "texto"],
-  ["excluido", "Apagada", "simnao"]
-];
 const CAMPOS_MANUTENCAO: [string, string, Tipo][] = [
   ["coluna", "Etapa", "texto"],
   ["titulo", "Título", "texto"],
@@ -70,8 +61,6 @@ const CAMPOS_ANDAMENTO: [string, string, Tipo][] = [
   ["data_conclusao", "Conclusão", "data"],
   ["observacao", "Observação", "texto"]
 ];
-
-const idsDasEtapas = new RegExp(`\\b(${ETAPAS_DA_GESTAO.map((c) => c.id).join("|")})\\b`, "g");
 
 export async function historicoDoImovel(imovelId: string, { financeiro }: { financeiro: boolean }): Promise<ItemDoImovel[]> {
   const imovel = await prisma.imoveis.findUnique({
@@ -166,7 +155,7 @@ export async function historicoDoImovel(imovelId: string, { financeiro }: { fina
 
   for (const { x: g, logs } of gestoes) {
     const nome = TIPO_GESTAO_LABEL[g.tipo] ?? "Gestão";
-    const temCadastro = alteracoes(logs, "negocios", nome, (d) => d.replace(idsDasEtapas, (id) => etapaDaGestao(id)));
+    const temCadastro = alteracoes(logs, "negocios", nome, nomearEtapas);
     if (!temCadastro) marco(`g-${g.id}`, g.data_cadastro, "negocios", `${nome} aberta`, [g.parceiros && `Corretor: ${g.parceiros.nome}`, `Etapa atual: ${etapaDaGestao(g.coluna)}`], true);
     marco(`g-ass-${g.id}`, g.data_assinatura, "negocios", `Contrato de ${nome.toLowerCase()} assinado`, [], true);
     marco(`g-anu-${g.id}`, g.anuncio_confirmado_em, "negocios", "Anúncio no site confirmado");

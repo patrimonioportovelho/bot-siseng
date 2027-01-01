@@ -14,7 +14,9 @@ import { GestaoDocumento } from "@/components/gestao-documento";
 import { carregarDocumentoGestao } from "@/lib/gestoes/documento";
 import { requireAdminSession } from "@/lib/auth";
 import { acessosDaSessao, nivelEmModulos } from "@/lib/acessos";
-import { CAMPOS_FICHA, ESCOLHAS_FICHA, GRUPOS_FICHA, fichaDoJson } from "@/lib/gestoes/ficha";
+import { GestaoEtiqueta, SELECT_IMOVEL_DA_ETIQUETA } from "@/components/gestao-etiqueta";
+import { LinkPainel } from "@/components/etiqueta-abas";
+import { historicoDaGestao } from "@/lib/gestoes/historico";
 import {
   atualizarGestaoAction,
   apagarGestaoAction,
@@ -46,11 +48,7 @@ export default async function GestaoDetalhePage({
     include: {
       imoveis: {
         select: {
-          id: true,
-          id_legado: true,
-          endereco: true,
-          anuncio_id: true,
-          anuncio_url: true,
+          ...SELECT_IMOVEL_DA_ETIQUETA,
           imoveis_proprietarios: { orderBy: { ordem: "asc" }, include: { clientes: { select: { id: true, nome: true } } } }
         }
       },
@@ -99,6 +97,20 @@ export default async function GestaoDetalhePage({
 
   const todosProprietarios = [{ id: gestao.clientes.id, nome: gestao.clientes.nome }, ...outrosProprietarios];
 
+  const historico = await historicoDaGestao(gestao.id, { interno: true });
+  // o formulário roda no navegador: recebe só os campos que ele usa
+  const paraFormulario = {
+    id: gestao.id,
+    parceiro_id: gestao.parceiro_id,
+    valor_venda: gestao.valor_venda?.toString() ?? null,
+    porc_honorario: gestao.porc_honorario?.toString() ?? null,
+    prazo_gestao_dias: gestao.prazo_gestao_dias,
+    data_assinatura: gestao.data_assinatura,
+    chave_posse: gestao.chave_posse,
+    chave_com: gestao.chave_com,
+    coluna: gestao.coluna
+  };
+
   return (
     <div>
       <Topbar />
@@ -132,160 +144,88 @@ export default async function GestaoDetalhePage({
         </div>
       )}
 
-      <div className="bg-white border border-gray-200 rounded-xl p-4 mb-5">
-        <div className="flex items-center justify-between mb-1 flex-wrap gap-2">
-          <div className="text-sm font-bold text-gray-800">
-            {gestao.imoveis.endereco ?? gestao.imoveis.id_legado ?? "Imóvel"}
-            <span
-              className={`ml-2 align-middle text-[10px] font-bold rounded-full border px-2 py-0.5 ${
-                gestao.tipo === "captacao" ? "bg-amber-50 text-amber-700 border-amber-200" : "bg-indigo-50 text-indigo-700 border-indigo-200"
-              }`}
-            >
-              {gestao.tipo === "captacao" ? "Captação (sem exclusividade)" : "Gestão (exclusividade)"}
-            </span>
-          </div>
-          <Link href={`/imoveis/${gestao.imoveis.id}`} className="text-xs text-primary font-semibold hover:underline">
-            Abrir imóvel →
+      <GestaoEtiqueta
+        chave={`gestao-${gestao.id}`}
+        versao={`${gestao.updated_at.toISOString()}-${salvo ?? ""}`}
+        gestao={gestao}
+        imovel={gestao.imoveis}
+        proprietarios={todosProprietarios.map((c) => (
+          <LinkPainel key={c.id} href={`/clientes/${c.id}`} titulo={`Cliente — ${c.nome}`}>
+            {c.nome}
+          </LinkPainel>
+        ))}
+        corretor={gestao.parceiros?.nome ?? null}
+        linkDoImovel={
+          <Link href={`/imoveis/${gestao.imoveis.id}`} className="text-primary font-semibold hover:underline">
+            Abrir ficha do imóvel →
           </Link>
-        </div>
-        <div className="text-xs text-gray-400">
-          Id imóvel: {gestao.imoveis.id_legado ?? gestao.imoveis.id} · Cliente principal: {gestao.clientes.nome}
-          {gestao.parceiros?.nome ? ` · Corretor: ${gestao.parceiros.nome}` : ""}
-        </div>
-        {outrosProprietarios.length > 0 && (
-          <div className="text-xs text-gray-400 mt-1">
-            Demais assinantes: {outrosProprietarios.map((c) => c.nome).join(", ")}
-          </div>
-        )}
-        {urlDocumento && ultimoDocumento && !documento?.versoes.length && (
-          <a
-            href={urlDocumento}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-xs text-primary underline inline-block mt-2"
-          >
-            {gestao.tipo === "captacao" ? "Ver ficha de captação gerada" : "Ver contrato de gestão gerado"} ({formatData(ultimoDocumento.gerado_em)})
-          </a>
-        )}
-      </div>
+        }
+        historico={historico}
+        documento={
+          <>
+            {urlDocumento && ultimoDocumento && !documento?.versoes.length && (
+              <a href={urlDocumento} target="_blank" rel="noopener noreferrer" className="text-xs text-primary underline self-start">
+                {gestao.tipo === "captacao" ? "Ver ficha de captação gerada" : "Ver contrato de gestão gerado"} ({formatData(ultimoDocumento.gerado_em)})
+              </a>
+            )}
+            {documento && <GestaoDocumento area="admin" gestaoId={gestao.id} dados={documento} podeEditar={podeEditarDocumento} />}
+          </>
+        }
+        acompanhamento={
+          <>
+            <GestaoChecklist
+              gestaoId={gestao.id}
+              itens={gestao.checklist_itens}
+              adicionar={adicionarChecklistItemAction}
+              marcar={marcarChecklistItemAction}
+              remover={removerChecklistItemAction}
+            />
 
-      {documento && (
-        <div className="mb-5">
-          <GestaoDocumento area="admin" gestaoId={gestao.id} dados={documento} podeEditar={podeEditarDocumento} />
-        </div>
-      )}
+            <GestaoAtividades
+              gestaoId={gestao.id}
+              atividades={gestao.atividades}
+              adicionar={criarAtividadeAction}
+              marcarFeita={marcarAtividadeFeitaAction}
+              remover={removerAtividadeAction}
+            />
 
-      {gestao.tipo === "captacao" && (
-        <div className="bg-white border border-gray-200 rounded-xl p-4 mb-5">
-          <div className="text-sm font-bold text-gray-800 mb-2">Ficha de captação</div>
-          {(() => {
-            const f = fichaDoJson(gestao.ficha);
-            const escolhas = ESCOLHAS_FICHA.filter((e) => (f.escolhas[e.id] ?? []).length > 0);
-            const campos = CAMPOS_FICHA.filter((c) => f.campos[c.id]);
-            const grupos = GRUPOS_FICHA.filter((g) => (f.grupos[g.id] ?? []).length > 0);
-            if (escolhas.length + campos.length + grupos.length === 0 && !f.descricaoAnuncios && !f.comentarioInterno) {
-              return <p className="text-xs text-gray-400">Nenhuma característica marcada.</p>;
-            }
-            return (
-              <div className="flex flex-col gap-2 text-xs text-gray-700">
-                <div className="flex flex-wrap gap-x-5 gap-y-1">
-                  {escolhas.map((e) => (
-                    <span key={e.id}>
-                      <span className="text-gray-400">{e.rotulo}: </span>
-                      {(f.escolhas[e.id] ?? []).join(", ")}
-                    </span>
-                  ))}
-                  {campos.map((c) => (
-                    <span key={c.id}>
-                      <span className="text-gray-400">{c.rotulo}: </span>
-                      {f.campos[c.id]}
-                    </span>
-                  ))}
-                </div>
-                {grupos.map((g) => (
-                  <div key={g.id}>
-                    <span className="text-gray-400">{g.titulo}: </span>
-                    {(f.grupos[g.id] ?? []).join(", ")}
+            <div className="bg-white border border-gray-200 rounded-xl p-4">
+              <div className="text-sm font-bold text-gray-800 mb-3">Notas</div>
+              <form action={adicionarNotaAction} className="flex gap-2 mb-4">
+                <input type="hidden" name="gestaoId" value={gestao.id} />
+                <input
+                  name="texto"
+                  placeholder="Escreva uma nota..."
+                  className="text-xs border border-gray-300 rounded-lg px-3 py-1.5 flex-1 outline-none focus:border-primary"
+                  required
+                />
+                <BotaoSubmit carregandoTexto="Adicionando..." className="text-xs bg-primary text-white rounded-lg px-3 py-1.5 font-semibold whitespace-nowrap">
+                  + Adicionar nota
+                </BotaoSubmit>
+              </form>
+              <div className="flex flex-col gap-2">
+                {gestao.notas.map((n) => (
+                  <div key={n.id} className="border border-gray-100 rounded-lg px-3 py-2">
+                    <div className="text-xs text-gray-700">{n.texto}</div>
+                    <div className="text-[11px] text-gray-400 mt-0.5">{formatData(n.criado_em)}</div>
                   </div>
                 ))}
-                {f.caracteristicasObs && (
-                  <div>
-                    <span className="text-gray-400">Observações: </span>
-                    {f.caracteristicasObs}
-                  </div>
-                )}
-                {f.descricaoAnuncios && (
-                  <div>
-                    <span className="text-gray-400">Anúncio: </span>
-                    {f.descricaoAnuncios}
-                  </div>
-                )}
-                {f.comentarioInterno && (
-                  <div>
-                    <span className="text-gray-400">Comentário interno: </span>
-                    {f.comentarioInterno}
-                  </div>
-                )}
+                {gestao.notas.length === 0 && <p className="text-xs text-gray-400">Nenhuma nota ainda.</p>}
               </div>
-            );
-          })()}
-          <p className="text-[11px] text-gray-400 mt-2">
-            Honorários combinados: {gestao.porc_honorario != null ? `${(Number(gestao.porc_honorario) * 100).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%` : "não informado"}.
-          </p>
-        </div>
-      )}
-
-      <div className="flex flex-col gap-5">
-        <GestaoEditarForm
-          gestao={gestao}
-          parceiros={parceiros}
-          clientes={clientes}
-          proprietariosAtuais={todosProprietarios}
-          imovel={{ endereco: gestao.imoveis.endereco, anuncio_id: gestao.imoveis.anuncio_id, anuncio_url: gestao.imoveis.anuncio_url }}
-          action={atualizarGestaoAction}
-        />
-
-        <GestaoChecklist
-          gestaoId={gestao.id}
-          itens={gestao.checklist_itens}
-          adicionar={adicionarChecklistItemAction}
-          marcar={marcarChecklistItemAction}
-          remover={removerChecklistItemAction}
-        />
-
-        <GestaoAtividades
-          gestaoId={gestao.id}
-          atividades={gestao.atividades}
-          adicionar={criarAtividadeAction}
-          marcarFeita={marcarAtividadeFeitaAction}
-          remover={removerAtividadeAction}
-        />
-
-        <div className="bg-white border border-gray-200 rounded-xl p-4">
-          <div className="text-sm font-bold text-gray-800 mb-3">Notas</div>
-          <form action={adicionarNotaAction} className="flex gap-2 mb-4">
-            <input type="hidden" name="gestaoId" value={gestao.id} />
-            <input
-              name="texto"
-              placeholder="Escreva uma nota..."
-              className="text-xs border border-gray-300 rounded-lg px-3 py-1.5 flex-1 outline-none focus:border-primary"
-              required
-            />
-            <BotaoSubmit carregandoTexto="Adicionando..." className="text-xs bg-primary text-white rounded-lg px-3 py-1.5 font-semibold whitespace-nowrap">
-              + Adicionar nota
-            </BotaoSubmit>
-          </form>
-          <div className="flex flex-col gap-2">
-            {gestao.notas.map((n) => (
-              <div key={n.id} className="border border-gray-100 rounded-lg px-3 py-2">
-                <div className="text-xs text-gray-700">{n.texto}</div>
-                <div className="text-[11px] text-gray-400 mt-0.5">{formatData(n.criado_em)}</div>
-              </div>
-            ))}
-            {gestao.notas.length === 0 && <p className="text-xs text-gray-400">Nenhuma nota ainda.</p>}
-          </div>
-        </div>
-      </div>
+            </div>
+          </>
+        }
+        edicao={
+          <GestaoEditarForm
+            gestao={paraFormulario}
+            parceiros={parceiros}
+            clientes={clientes}
+            proprietariosAtuais={todosProprietarios}
+            imovel={{ endereco: gestao.imoveis.endereco, anuncio_id: gestao.imoveis.anuncio_id, anuncio_url: gestao.imoveis.anuncio_url }}
+            action={atualizarGestaoAction}
+          />
+        }
+      />
     </div>
   );
 }

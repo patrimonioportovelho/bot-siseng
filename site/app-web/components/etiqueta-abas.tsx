@@ -14,7 +14,8 @@ export function EtiquetaAbas({
   subtitulo,
   resumo,
   abas,
-  edicao
+  edicao,
+  abaInicial
 }: {
   // identifica a etiqueta para lembrar a aba aberta (só neste navegador)
   chave: string;
@@ -26,6 +27,8 @@ export function EtiquetaAbas({
   abas: AbaEtiqueta[];
   // formulário completo; sem ele a etiqueta é só de leitura
   edicao?: ReactNode;
+  // a tela pede uma aba ao abrir (ex.: documento recém-criado)
+  abaInicial?: string;
 }) {
   const [editando, setEditando] = useState(false);
   const [aba, setAba] = useState(abas[0]?.id ?? "");
@@ -33,7 +36,7 @@ export function EtiquetaAbas({
 
   useEffect(() => {
     // um link pode pedir a aba (ex.: o aviso de assinatura parada abre direto no contrato)
-    const pedida = new URLSearchParams(window.location.search).get("aba");
+    const pedida = new URLSearchParams(window.location.search).get("aba") ?? abaInicial;
     if (pedida) return setAba(pedida);
     try {
       const salva = window.sessionStorage.getItem(chaveAba);
@@ -41,7 +44,7 @@ export function EtiquetaAbas({
     } catch {
       // sem armazenamento: fica na primeira aba
     }
-  }, [chaveAba]);
+  }, [chaveAba, abaInicial]);
   function escolher(id: string) {
     setAba(id);
     try {

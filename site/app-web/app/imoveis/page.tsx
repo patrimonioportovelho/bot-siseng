@@ -115,8 +115,9 @@ export default async function ImoveisPage({
           </div>
         </div>
 
-        <div className="hidden md:grid md:grid-cols-[1.2fr_2.6fr_1.6fr_auto] gap-3 px-3 py-1.5 text-[11px] text-gray-400 border-b border-gray-100">
+        <div className="hidden md:grid md:grid-cols-[0.8fr_2.6fr_2fr_1fr_auto] gap-3 px-3 py-1.5 text-[11px] text-gray-400 border-b border-gray-100">
           <span>Id imóvel</span>
+          <span>Endereço</span>
           <span>Cliente (proprietário) / Parceiro</span>
           <span className="text-right">Venda / Avaliação</span>
           <span></span>
@@ -127,21 +128,22 @@ export default async function ImoveisPage({
             const proprietarios = i.imoveis_proprietarios;
             const primeiroProprietario = proprietarios[0]?.clientes.nome ?? "—";
             const outrosProprietarios = proprietarios.length > 1 ? ` +${proprietarios.length - 1}` : "";
+            const endereco = i.endereco || [i.rua, i.n_predial].filter(Boolean).join(", ") || "Sem endereço";
             return (
               <Link
                 key={i.id}
                 href={`/imoveis/${i.id}`}
-                className="grid grid-cols-1 gap-0.5 md:grid-cols-[1.2fr_2.6fr_1.6fr_auto] md:gap-3 md:items-center px-3 py-2.5 rounded-lg hover:bg-gray-50 transition-colors"
+                className="grid grid-cols-1 gap-0.5 md:grid-cols-[0.8fr_2.6fr_2fr_1fr_auto] md:gap-3 md:items-center px-3 py-2.5 rounded-lg hover:bg-gray-50 transition-colors"
               >
-                <span className="text-xs text-gray-500 truncate">{i.id_legado ?? i.id}</span>
+                <span className="text-xs text-gray-500 truncate">{i.id_legado ?? i.anuncio_id ?? i.id.slice(0, 8)}</span>
+                <span className="text-xs font-medium text-gray-800 line-clamp-2" title={endereco}>
+                  {endereco}
+                </span>
                 <span className="text-xs truncate">
                   {i.origem === ORIGEM_EXTERNO && (
                     <span className="text-[10px] font-semibold rounded-full border border-amber-300 bg-amber-50 text-amber-700 px-1.5 py-0.5 mr-1.5">Externo</span>
                   )}
-                  <span className="font-medium text-gray-800">
-                    {/* externo não tem proprietário: o endereço é o que identifica */}
-                    {i.origem === ORIGEM_EXTERNO && !proprietarios.length ? (i.endereco ?? "Sem endereço") : `${primeiroProprietario}${outrosProprietarios}`}
-                  </span>
+                  <span className="text-gray-700">{`${primeiroProprietario}${outrosProprietarios}`}</span>
                   <span className="text-gray-400"> · {parceiroNome ?? "sem parceiro"}</span>
                 </span>
                 <span className="text-xs text-right text-gray-600">

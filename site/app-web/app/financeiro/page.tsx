@@ -299,12 +299,14 @@ export default async function FinanceiroPage({
           <div className="text-sm font-bold text-gray-800">
             {tipo} ({total})
           </div>
-          <Link
-            href="/financeiro/novo"
-            className="text-xs bg-primary text-white rounded-lg px-3 py-1.5 font-semibold whitespace-nowrap"
-          >
-            + Adicionar movimentação
-          </Link>
+          <div className="flex gap-2 flex-wrap">
+            <Link href="/financeiro/dimob" className="text-xs border border-gray-200 text-gray-600 rounded-lg px-3 py-1.5 font-semibold whitespace-nowrap">
+              Conferência DIMOB
+            </Link>
+            <Link href="/financeiro/novo" className="text-xs bg-primary text-white rounded-lg px-3 py-1.5 font-semibold whitespace-nowrap">
+              + Adicionar movimentação
+            </Link>
+          </div>
         </div>
 
         <form className="flex gap-2 flex-wrap mb-3 items-center">

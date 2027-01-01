@@ -1,6 +1,7 @@
 "use client";
 
-import { useActionState, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useFormularioSemApagar } from "@/lib/forms/sem-apagar";
 import { formatMoeda, formatPercentual, hojeInputDate } from "@/lib/format";
 import { BotaoSubmit } from "@/components/botao-submit";
 
@@ -94,7 +95,7 @@ export function RateioForm({
   // rateio derrubava a tela e perdia qualquer desconto/"pago direto" já
   // ajustado manualmente nas linhas abaixo. Agora o erro volta inline, sem
   // sair da tela, com as linhas intactas (mesmo padrão de transacao-form.tsx).
-  const [resultado, formAction] = useActionState(action, undefined);
+  const [resultado, formAction, travaLimpeza] = useFormularioSemApagar(action);
 
   const valorTransacao = Number(transacao.valor_transacao);
   const porcHonorario = Number(transacao.porc_honorario ?? 0);
@@ -285,7 +286,7 @@ export function RateioForm({
   }
 
   return (
-    <form action={formAction} className="bg-white border border-gray-200 rounded-xl p-4">
+    <form action={formAction} ref={travaLimpeza} className="bg-white border border-gray-200 rounded-xl p-4">
       <input type="hidden" name="transacao_id" value={transacao.id} />
       <input type="hidden" name="recebimento_id" value={recebimentoId} />
       <input type="hidden" name="condicao_pagamento_id" value={condicaoId} />

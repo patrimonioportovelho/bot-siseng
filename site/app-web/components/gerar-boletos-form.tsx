@@ -1,6 +1,7 @@
 "use client";
 
-import { useActionState, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import { useFormularioSemApagar } from "@/lib/forms/sem-apagar";
 import { formatMoeda, formatValorEditavel, valorEditavelParaDecimal, hojeInputDate, somarMeses } from "@/lib/format";
 import { BotaoComConfirmacao } from "@/components/botao-com-confirmacao";
 
@@ -106,7 +107,7 @@ export function GerarBoletosForm({
   // derrubava a tela e perdia a prévia editada linha a linha. Agora volta
   // inline, sem sair da tela, com a prévia intacta (mesmo padrão de
   // transacao-form.tsx/rateio-form.tsx).
-  const [resultado, formAction] = useActionState(action, undefined);
+  const [resultado, formAction, travaLimpeza] = useFormularioSemApagar(action);
 
   const comAdministracao = transacao.status === "Imóvel em Locação";
   const semAdministracao = transacao.status === "Imóvel em locação sem administração";
@@ -379,7 +380,7 @@ export function GerarBoletosForm({
           {linhas.length} movimentação(ões)
         </span>
         <form
-          action={formAction}
+          action={formAction} ref={travaLimpeza}
           onSubmit={(e) => {
             if (linhas.length === 0) e.preventDefault();
           }}

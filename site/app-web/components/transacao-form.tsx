@@ -1,6 +1,7 @@
 "use client";
 
-import { useActionState, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useFormularioSemApagar } from "@/lib/forms/sem-apagar";
 import { BotaoSubmit } from "@/components/botao-submit";
 import {
   TIPOS_TRANSACAO,
@@ -192,7 +193,7 @@ export function TransacaoForm({
   action: (prevState: unknown, formData: FormData) => Promise<{ erro: string } | undefined | void>;
 }) {
   const t = transacao;
-  const [resultado, formAction] = useActionState(action, undefined);
+  const [resultado, formAction, travaLimpeza] = useFormularioSemApagar(action);
 
   const [tipo, setTipo] = useState(t?.tipo ?? tipoInicial ?? "Locação");
   const eLocacao = tipo === "Locação";
@@ -555,7 +556,7 @@ export function TransacaoForm({
   }
 
   return (
-    <form action={formAction} className="flex flex-col gap-5">
+    <form action={formAction} ref={travaLimpeza} className="flex flex-col gap-5">
       {t && <input type="hidden" name="transacaoId" value={t.id} />}
       <input type="hidden" name="imovel_id" value={imovelId} />
       <input type="hidden" name="adm_imovel_id" value={admImovelId} />

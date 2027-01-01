@@ -1,6 +1,7 @@
 "use client";
 
-import { useActionState, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import { useFormularioSemApagar } from "@/lib/forms/sem-apagar";
 import { formatCpf, formatTelefone, formatValorEditavel } from "@/lib/format";
 import { BotaoSubmit } from "@/components/botao-submit";
 import {
@@ -60,7 +61,7 @@ export function SocioForm({
   adicionarAction: (prevState: unknown, formData: FormData) => Promise<{ erro: string } | { ok: true } | undefined>;
   removerAction: (formData: FormData) => Promise<void>;
 }) {
-  const [resultado, formAction] = useActionState(adicionarAction, undefined);
+  const [resultado, formAction, travaLimpeza] = useFormularioSemApagar(adicionarAction);
   const [modo, setModo] = useState<"existente" | "novo">("existente");
   const [busca, setBusca] = useState("");
   const [listaAberta, setListaAberta] = useState(false);
@@ -169,7 +170,7 @@ export function SocioForm({
         <p className="text-xs text-gray-400 mb-4">Nenhum sócio cadastrado ainda.</p>
       )}
 
-      <form action={formAction} className="border-t border-gray-100 pt-3 flex flex-col gap-2">
+      <form action={formAction} ref={travaLimpeza} className="border-t border-gray-100 pt-3 flex flex-col gap-2">
         <input type="hidden" name="pj_cliente_id" value={pjClienteId} />
         <input type="hidden" name="modo_socio" value={modo} />
 

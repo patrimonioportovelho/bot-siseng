@@ -7,6 +7,8 @@ import { BotaoSubmit } from "@/components/botao-submit";
 import { CampoLink } from "@/components/campo-link";
 import { CamposAnuncio } from "@/components/campos-anuncio";
 import { buscarCep, UF_PARA_ESTADO } from "@/lib/enderecos";
+import { useFormularioSemApagar } from "@/lib/forms/sem-apagar";
+import type { ResultadoFormulario } from "@/lib/forms/resultado";
 
 // Mesmo helper de máscara duplicado em todo formulário com CEP (ver
 // components/cliente-form.tsx e components/parceiro-form.tsx).
@@ -78,10 +80,11 @@ export function ImovelForm({
   cidades: CidadeOpcao[];
   bairrosCadastrados: BairroCadastrado[];
   lojas: LojaOpcao[];
-  action: (formData: FormData) => void;
+  action: (prevState: unknown, formData: FormData) => Promise<ResultadoFormulario>;
   embutido?: boolean;
 }) {
   const i = imovel;
+  const [resultado, formAction, travaLimpeza] = useFormularioSemApagar(action);
 
   // Um imóvel pode ter mais de um proprietário (ex.: herdeiros) — cada um é
   // um Cliente cadastrado separadamente, adicionado aqui à lista.
@@ -183,7 +186,7 @@ export function ImovelForm({
   }
 
   return (
-    <form action={action} className="flex flex-col gap-5">
+    <form action={formAction} ref={travaLimpeza} className="flex flex-col gap-5">
       {i && <input type="hidden" name="imovelId" value={i.id} />}
       {embutido && <input type="hidden" name="_embed" value="1" />}
       {proprietarios.map((p) => (
@@ -475,6 +478,12 @@ export function ImovelForm({
         <div className="text-sm font-bold text-gray-800 mb-3">Descrição</div>
         <textarea className={CAMPO + " min-h-24"} name="descricao" defaultValue={i?.descricao ?? ""} />
       </div>
+
+      {resultado?.erro && (
+        <div className="bg-red-50 border border-red-200 text-red-700 text-xs rounded-lg px-3 py-2">
+          {resultado.erro} — o que você preencheu continua aí em cima, é só corrigir e salvar de novo.
+        </div>
+      )}
 
       <div className="flex justify-end">
         <BotaoSubmit carregandoTexto="Salvando..." className="bg-primary text-white rounded-lg px-5 py-2 text-sm font-semibold hover:opacity-90">

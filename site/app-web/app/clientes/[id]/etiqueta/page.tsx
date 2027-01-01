@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ExcluirCliente } from "@/components/excluir-cliente";
 import { notFound } from "next/navigation";
 import { Topbar } from "@/components/topbar";
 import { ClienteEtiqueta, type DadosClienteEtiqueta } from "@/components/cliente-etiqueta";
@@ -82,7 +83,13 @@ export default async function EtiquetaClientePage({ params, searchParams }: { pa
         <Link href="/clientes/funil" className="text-xs text-gray-500 hover:text-gray-800">
           ← Voltar para o Kanban de Clientes
         </Link>
+        {sessao.isAdm && cliente.status_cadastro !== "Arquivado" && <ExcluirCliente id={cliente.id} nome={cliente.nome} />}
       </div>
+      {cliente.status_cadastro === "Arquivado" && (
+        <div className="bg-amber-50 border border-amber-200 text-amber-800 text-xs rounded-lg px-3 py-2 mb-3">
+          Este cadastro foi excluído e não aparece nas listas nem nos quadros.
+        </div>
+      )}
       <ClienteEtiqueta
         d={dados}
         modeloInicial={modelo ?? null}

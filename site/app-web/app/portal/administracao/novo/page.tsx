@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
+import { NAO_EXCLUIDO } from "@/lib/clientes/nao-excluido";
 import { requirePortalSession } from "@/lib/portal-auth";
 import { PortalHeader } from "@/components/portal-header";
 import { PortalAdministracaoForm } from "@/components/portal-administracao-form";
@@ -38,7 +39,7 @@ export default async function PortalAdministracaoNovoPage() {
     // vêm os imóveis que ele tem cadastrados, pro corretor poder reaproveitar
     // em vez de cadastrar o mesmo imóvel de novo.
     prisma.clientes.findMany({
-      where: { parceiro_id: session.parceiroId },
+      where: { parceiro_id: session.parceiroId, ...NAO_EXCLUIDO },
       orderBy: { nome: "asc" },
       include: {
         imoveis_proprietarios: {

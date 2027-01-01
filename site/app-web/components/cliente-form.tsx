@@ -1,6 +1,7 @@
 "use client";
 
-import { useActionState, useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
+import { useFormularioSemApagar } from "@/lib/forms/sem-apagar";
 import {
   ESTADOS_CIVIS,
   ESTADOS_CIVIS_PEDE_UNIAO_ESTAVEL,
@@ -273,7 +274,7 @@ export function ClienteForm({
   removerSocioAction?: (formData: FormData) => Promise<void>;
 }) {
   const c = cliente;
-  const [resultado, formAction] = useActionState(action, undefined);
+  const [resultado, formAction, travaLimpeza] = useFormularioSemApagar(action);
   // Cadastro novo já nasce em modo de edição. Cadastro existente abre em
   // modo visualização (Ficha) — só entra em edição clicando em "Editar",
   // mesmo padrão de ParceiroForm/AvaliacaoForm.
@@ -601,7 +602,7 @@ export function ClienteForm({
 
   return (
     <div className="flex flex-col gap-5">
-      <form action={formAction} className="flex flex-col gap-5">
+      <form action={formAction} ref={travaLimpeza} className="flex flex-col gap-5">
         {c && <input type="hidden" name="clienteId" value={c.id} />}
         {embutido && <input type="hidden" name="_embed" value="1" />}
 

@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { NAO_EXCLUIDO } from "@/lib/clientes/nao-excluido";
 
 export type ClienteDuplicado = {
   id: string;
@@ -48,7 +49,7 @@ export async function buscarClienteDuplicado(params: {
   if (doc) {
     const porDoc = await prisma.clientes.findFirst({
       where: {
-        OR: [{ cpf: doc }, { cnpj: doc }],
+        AND: [NAO_EXCLUIDO, { OR: [{ cpf: doc }, { cnpj: doc }] }],
         ...(ignorar.size > 0 ? { id: { notIn: [...ignorar] } } : {})
       },
       include: { parceiros: { select: { id: true, nome: true } } },
@@ -69,6 +70,7 @@ export async function buscarClienteDuplicado(params: {
   // compara em memória. Roda só no submit de um cadastro, não é hot path.
   if (nomeNorm) {
     const candidatos = await prisma.clientes.findMany({
+      where: NAO_EXCLUIDO,
       select: { id: true, nome: true, parceiro_id: true, parceiros: { select: { nome: true } }, created_at: true },
       orderBy: { created_at: "asc" }
     });
@@ -100,7 +102,7 @@ export async function buscarClientePorTelefone(telefone: string): Promise<Client
   const chave = chaveTelefone(telefone);
   if (!chave) return null;
   const candidatos = await prisma.clientes.findMany({
-    where: { telefone: { not: null } },
+    where: { AND: [NAO_EXCLUIDO, { telefone: { not: null } }] },
     select: { id: true, nome: true, telefone: true, parceiro_id: true, parceiros: { select: { nome: true } } },
     orderBy: { created_at: "asc" }
   });

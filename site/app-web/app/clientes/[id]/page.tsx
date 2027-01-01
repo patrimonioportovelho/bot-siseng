@@ -4,7 +4,8 @@ import { Topbar } from "@/components/topbar";
 import { prisma } from "@/lib/prisma";
 import { getAdminSession } from "@/lib/auth";
 import { ClienteForm } from "@/components/cliente-form";
-import { atualizarClienteAction, apagarClienteAction, adicionarSocioAction, removerSocioAction } from "../actions";
+import { ExcluirCliente } from "@/components/excluir-cliente";
+import { atualizarClienteAction, adicionarSocioAction, removerSocioAction } from "../actions";
 
 export const dynamic = "force-dynamic";
 
@@ -69,15 +70,7 @@ export default async function ClienteDetalhePage({
           </Link>
         )}
         {session?.isAdm && cliente.status_cadastro !== "Arquivado" && (
-          <form action={apagarClienteAction}>
-            <input type="hidden" name="clienteId" value={cliente.id} />
-            <button
-              type="submit"
-              className="text-xs border border-red-200 text-red-600 rounded-lg px-3 py-1.5 hover:bg-red-50"
-            >
-              Apagar cadastro
-            </button>
-          </form>
+          <ExcluirCliente id={cliente.id} nome={cliente.nome} />
         )}
       </div>
 

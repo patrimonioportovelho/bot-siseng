@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { requireAdm, logAlteracao, requireEdicao } from "@/lib/auth";
 import { valorEditavelParaDecimal } from "@/lib/format";
 import { registrarEJogarErro } from "@/lib/erros";
+import { mensagemDeErro, type ResultadoFormulario } from "@/lib/forms/resultado";
 import { idDoLinkAnuncio, validarIdELink } from "@/lib/gestoes/anuncio";
 
 function texto(formData: FormData, campo: string): string | null {
@@ -134,7 +135,7 @@ async function sincronizarProprietarios(imovelId: string, formData: FormData) {
   ]);
 }
 
-export async function criarImovelAction(formData: FormData) {
+export async function criarImovelAction(_prev: unknown, formData: FormData): Promise<ResultadoFormulario> {
   await requireEdicao("imoveis");
 
   // Loja obrigatória em todo cadastro novo (pedido do usuário em
@@ -143,14 +144,21 @@ export async function criarImovelAction(formData: FormData) {
   // vem preenchido quando existe; só fica vazio pra registro legado, que aí
   // sim precisa ser escolhido — reforçado pelo `required` no <select>).
   if (!texto(formData, "loja_id")) {
-    throw new Error("Loja é obrigatória.");
+    return { erro: "Loja é obrigatória." };
   }
 
-  const novo = await prisma.imoveis
-    .create({
-      data: await camposEditaveis(formData)
-    })
-    .catch((erro) => registrarEJogarErro({ entidadeTipo: "imoveis", acao: "criar", erro }));
+  // Erro até aqui volta para o formulário, com o que foi digitado. Depois de criado o imóvel não volta mais:
+  // salvar de novo criaria um segundo cadastro.
+  let novo;
+  try {
+    novo = await prisma.imoveis
+      .create({
+        data: await camposEditaveis(formData)
+      })
+      .catch((erro) => registrarEJogarErro({ entidadeTipo: "imoveis", acao: "criar", erro }));
+  } catch (erro) {
+    return { erro: mensagemDeErro(erro) };
+  }
 
   await sincronizarProprietarios(novo.id, formData);
 
@@ -165,31 +173,35 @@ export async function criarImovelAction(formData: FormData) {
   redirect(`/imoveis/${novo.id}?salvo=1`);
 }
 
-export async function atualizarImovelAction(formData: FormData) {
+export async function atualizarImovelAction(_prev: unknown, formData: FormData): Promise<ResultadoFormulario> {
   await requireEdicao("imoveis");
 
   const id = texto(formData, "imovelId");
-  if (!id) throw new Error("Imóvel inválido.");
+  if (!id) return { erro: "Imóvel inválido." };
 
-  const antes = await prisma.imoveis.findUnique({ where: { id } });
-  if (!antes) throw new Error("Imóvel não encontrado.");
+  try {
+    const antes = await prisma.imoveis.findUnique({ where: { id } });
+    if (!antes) return { erro: "Imóvel não encontrado." };
 
-  const depois = await prisma.imoveis
-    .update({
-      where: { id },
-      data: await camposEditaveis(formData)
-    })
-    .catch((erro) => registrarEJogarErro({ entidadeTipo: "imoveis", entidadeId: id, acao: "editar", erro }));
+    const depois = await prisma.imoveis
+      .update({
+        where: { id },
+        data: await camposEditaveis(formData)
+      })
+      .catch((erro) => registrarEJogarErro({ entidadeTipo: "imoveis", entidadeId: id, acao: "editar", erro }));
 
-  await sincronizarProprietarios(id, formData);
+    await sincronizarProprietarios(id, formData);
 
-  await logAlteracao({
-    entidadeTipo: "imoveis",
-    entidadeId: id,
-    acao: "editar",
-    dadosAntes: antes,
-    dadosDepois: depois
-  });
+    await logAlteracao({
+      entidadeTipo: "imoveis",
+      entidadeId: id,
+      acao: "editar",
+      dadosAntes: antes,
+      dadosDepois: depois
+    });
+  } catch (erro) {
+    return { erro: mensagemDeErro(erro) };
+  }
 
   revalidatePath(`/imoveis/${id}`);
   revalidatePath("/imoveis");

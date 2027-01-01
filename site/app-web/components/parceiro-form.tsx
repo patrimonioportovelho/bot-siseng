@@ -1,6 +1,7 @@
 "use client";
 
-import { useActionState, useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
+import { useFormularioSemApagar } from "@/lib/forms/sem-apagar";
 import {
   TODAS_FUNCOES,
   STATUS_FUNCAO,
@@ -305,7 +306,7 @@ export function ParceiroForm({
   isAdm: boolean;
 }) {
   const p = parceiro;
-  const [resultado, formAction] = useActionState(action, undefined);
+  const [resultado, formAction, travaLimpeza] = useFormularioSemApagar(action);
   const podeEditarFoto = isAdm && (!p || p.funcao === FUNCAO_COM_FOTO_RANKING);
   const [fotoPreview, setFotoPreview] = useState<string | null>(p?.foto_url ?? null);
   const [fotoCaminho, setFotoCaminho] = useState("");
@@ -429,7 +430,7 @@ export function ParceiroForm({
   }
 
   return (
-    <form action={formAction} className="flex flex-col gap-5">
+    <form action={formAction} ref={travaLimpeza} className="flex flex-col gap-5">
       {p && <input type="hidden" name="parceiroId" value={p.id} />}
       {origem && <input type="hidden" name="_origem" value={origem} />}
 

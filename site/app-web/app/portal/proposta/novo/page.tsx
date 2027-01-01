@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
+import { NAO_EXCLUIDO } from "@/lib/clientes/nao-excluido";
 import { requirePortalSession } from "@/lib/portal-auth";
 import { PortalHeader } from "@/components/portal-header";
 import { PortalPropostaForm } from "@/components/portal-proposta-form";
@@ -27,7 +28,7 @@ export default async function PortalPropostaNovoPage() {
       select: { id: true, nome: true, creci: true, cpf: true }
     }),
     prisma.clientes.findMany({
-      where: { parceiro_id: session.parceiroId },
+      where: { parceiro_id: session.parceiroId, ...NAO_EXCLUIDO },
       orderBy: { nome: "asc" },
       select: {
         id: true,

@@ -1,6 +1,7 @@
 "use client";
 
-import { useActionState, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import { useFormularioSemApagar } from "@/lib/forms/sem-apagar";
 import { formatPercentual } from "@/lib/format";
 import { BotaoSubmit } from "@/components/botao-submit";
 import { salvarComissionamentoLoteAction } from "@/app/parceiros/actions";
@@ -40,7 +41,7 @@ export function ComissionamentoLoteForm({ parceiros }: { parceiros: ParceiroComi
       porc_interessado: formatPercentual(p.porcInteressado ?? p.sugestaoInteressado ?? null)
     }))
   );
-  const [resultado, formAction] = useActionState(salvarComissionamentoLoteAction, undefined);
+  const [resultado, formAction, travaLimpeza] = useFormularioSemApagar(salvarComissionamentoLoteAction);
 
   const linhasJson = useMemo(() => JSON.stringify(linhas), [linhas]);
 
@@ -52,7 +53,7 @@ export function ComissionamentoLoteForm({ parceiros }: { parceiros: ParceiroComi
   const temSugestao = (p: ParceiroComissao) => p.sugestaoProprietario != null || p.sugestaoInteressado != null;
 
   return (
-    <form action={formAction} className="flex flex-col gap-3">
+    <form action={formAction} ref={travaLimpeza} className="flex flex-col gap-3">
       <input type="hidden" name="linhas" value={linhasJson} />
 
       <div className="bg-white border border-gray-200 rounded-xl overflow-hidden">

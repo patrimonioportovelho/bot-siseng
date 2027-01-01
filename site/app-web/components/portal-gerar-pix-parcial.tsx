@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useFormularioSemApagar } from "@/lib/forms/sem-apagar";
 import { BotaoSubmit } from "@/components/botao-submit";
 import { gerarPagamentoParcialAction } from "@/app/portal/financeiro/actions";
 
@@ -12,10 +12,10 @@ import { gerarPagamentoParcialAction } from "@/app/portal/financeiro/actions";
 // Depois de gerar com sucesso, a página inteira revalida (revalidatePath na
 // action) e o novo pedaço pendente aparece na lista, com seu próprio QR Code.
 export function PortalGerarPixParcial({ movimentacaoId, tetoDisponivel }: { movimentacaoId: string; tetoDisponivel: number }) {
-  const [resultado, formAction] = useActionState(gerarPagamentoParcialAction, undefined);
+  const [resultado, formAction, travaLimpeza] = useFormularioSemApagar(gerarPagamentoParcialAction);
 
   return (
-    <form action={formAction} className="flex items-end gap-2 mt-2">
+    <form action={formAction} ref={travaLimpeza} className="flex items-end gap-2 mt-2">
       <input type="hidden" name="movimentacaoId" value={movimentacaoId} />
       <div className="flex-1">
         <label className="text-[10px] text-gray-500 block mb-1">Valor deste Pix (até {tetoDisponivel.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })})</label>

@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { NAO_EXCLUIDO } from "@/lib/clientes/nao-excluido";
 import { formatCpf, formatCnpj } from "@/lib/format";
 
 // Buscas GLOBAIS (todos os corretores) usadas na Elaboração de Compra e
@@ -75,6 +76,7 @@ export async function listarClientesParaCompraVenda(parceiroIdAtual: string): Pr
   // avaliação/proposta). O payload é só nome + flags + contato redigido,
   // ~1 KB por cliente — carregar todos é barato e a busca continua no cliente.
   const clientes = await prisma.clientes.findMany({
+    where: NAO_EXCLUIDO,
     orderBy: { nome: "asc" }
   });
 
@@ -104,7 +106,7 @@ export async function listarClientesParaCompraVenda(parceiroIdAtual: string): Pr
 // escolhido explicitamente de quem são os clientes.
 export async function buscarClientesPorParceiro(parceiroId: string): Promise<ClienteBuscaResultado[]> {
   const clientes = await prisma.clientes.findMany({
-    where: { parceiro_id: parceiroId },
+    where: { parceiro_id: parceiroId, ...NAO_EXCLUIDO },
     orderBy: { nome: "asc" },
     take: 1000
   });

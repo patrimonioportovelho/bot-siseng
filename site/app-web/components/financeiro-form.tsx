@@ -1,6 +1,7 @@
 "use client";
 
-import { useActionState, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import { useFormularioSemApagar } from "@/lib/forms/sem-apagar";
 import { formatMoeda, formatPercentual, formatValorEditavel, valorEditavelParaDecimal, hojeInputDate } from "@/lib/format";
 import { BotaoSubmit } from "@/components/botao-submit";
 import { CampoLink } from "@/components/campo-link";
@@ -99,7 +100,7 @@ export function FinanceiroForm({
   // formulário (ver app/financeiro/actions.ts).
   action: (prevState: unknown, formData: FormData) => Promise<{ erro: string } | undefined | void>;
 }) {
-  const [resultado, formAction] = useActionState(action, undefined);
+  const [resultado, formAction, travaLimpeza] = useFormularioSemApagar(action);
   const [tipo, setTipo] = useState<"Despesa" | "Recebimento">("Despesa");
   const [categoriaId, setCategoriaId] = useState("");
   const [formaPagamento, setFormaPagamento] = useState<"À vista" | "Parcelado" | "Recorrente">("À vista");
@@ -363,7 +364,7 @@ export function FinanceiroForm({
   const valorParcelaPreview = parcelasNum > 0 ? valorTotalNum / parcelasNum : null;
 
   return (
-    <form action={formAction} className="flex flex-col gap-5">
+    <form action={formAction} ref={travaLimpeza} className="flex flex-col gap-5">
       <input type="hidden" name="cliente_interessado_id" value={clienteInteressadoId} />
       <input type="hidden" name="cliente_proprietario_id" value={clienteProprietarioId} />
       <input type="hidden" name="transacao_id" value={transacaoId} />

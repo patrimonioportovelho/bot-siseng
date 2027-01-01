@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { UF_PARA_ESTADO } from "@/lib/enderecos";
 import { registrarEJogarErro } from "@/lib/erros";
-import { ORIGEM_EXTERNO, chaveEndereco, mesmoImovel } from "@/lib/imoveis/externo";
+import { ORIGEM_EXTERNO, chaveEndereco, mesmoImovel, partesDoEndereco } from "@/lib/imoveis/externo";
 import { atualizarLocalizacao } from "@/lib/imoveis/localizacao";
 
 // Liga a proposta de compra e venda a um imóvel do cadastro.
@@ -16,6 +16,7 @@ export type ImovelParaProposta = {
   numero: string;
   complemento: string;
   bairro: string;
+  cep: string;
   cidade: string;
   estado: string;
   tipo: string | null;
@@ -44,10 +45,7 @@ export async function listarImoveisParaProposta(parceiroIdAtual: string): Promis
     id: i.id,
     codigo: i.id_legado,
     endereco: i.endereco ?? [i.rua, i.n_predial].filter(Boolean).join(", "),
-    rua: i.rua ?? "",
-    numero: i.n_predial ?? "",
-    complemento: i.complemento ?? "",
-    bairro: i.bairro ?? "",
+    ...partesDoEndereco(i),
     cidade: i.cidades?.nome ?? "",
     estado: i.estados?.nome ?? "",
     tipo: i.tipo_imovel,
@@ -129,7 +127,7 @@ export async function resolverImovelDaProposta(params: {
   const atual = imovelAtualId
     ? await prisma.imoveis.findFirst({
         where: { id: imovelAtualId, excluido: false },
-        select: { id: true, origem: true, parceiro_id: true, rua: true, n_predial: true, complemento: true, propostas: { select: { id: true } } }
+        select: { id: true, origem: true, parceiro_id: true, endereco: true, rua: true, n_predial: true, complemento: true, propostas: { select: { id: true } } }
       })
     : null;
   // externo criado por esta proposta, que ninguém reivindicou e nenhuma outra proposta usa
@@ -143,19 +141,24 @@ export async function resolverImovelDaProposta(params: {
     return { ok: true, imovelId: id, situacao: "atualizado" };
   }
 
-  if (atual && chaveEndereco({ rua: atual.rua, numero: atual.n_predial, complemento: atual.complemento }) === chaveEndereco(endereco)) {
+  if (atual && chaveEndereco(partesDoEndereco(atual)) === chaveEndereco(endereco)) {
     return meuRascunho ? atualizar(atual.id) : { ok: true, imovelId: atual.id, situacao: "ja_cadastrado" };
   }
 
   const digitosNumero = (dados.numero ?? "").match(/\d+/)?.[0];
   if (digitosNumero) {
     const candidatos = await prisma.imoveis.findMany({
-      where: { excluido: false, n_predial: { contains: digitosNumero }, ...(atual ? { id: { not: atual.id } } : {}) },
-      select: { id: true, rua: true, n_predial: true, complemento: true, cidade_id: true },
+      // o número pode estar no campo próprio ou só no texto do endereço
+      where: {
+        excluido: false,
+        OR: [{ n_predial: { contains: digitosNumero } }, { endereco: { contains: digitosNumero } }, { rua: { contains: digitosNumero } }],
+        ...(atual ? { id: { not: atual.id } } : {})
+      },
+      select: { id: true, endereco: true, rua: true, n_predial: true, complemento: true, cidade_id: true },
       orderBy: { created_at: "asc" }
     });
     const achado = candidatos.find(
-      (c) => (!c.cidade_id || !local.cidadeId || c.cidade_id === local.cidadeId) && mesmoImovel(endereco, { rua: c.rua, numero: c.n_predial, complemento: c.complemento })
+      (c) => (!c.cidade_id || !local.cidadeId || c.cidade_id === local.cidadeId) && mesmoImovel(endereco, partesDoEndereco(c))
     );
     if (achado) return { ok: true, imovelId: achado.id, situacao: "ja_cadastrado" };
   }

@@ -414,8 +414,8 @@ export function PortalPropostaForm({
     if (!descricao.trim() || descricao === (imovelEscolhido?.descricao ?? "")) setDescricao(i.descricao ?? "");
     setModoImovel("siseng");
     setImovelId(i.id);
-    setCep("");
-    setRua(i.rua || i.endereco.split(" - ")[0]);
+    setCep(i.cep);
+    setRua(i.rua);
     setNumero(i.numero);
     setComplemento(i.complemento);
     setBairro(i.bairro);
@@ -425,7 +425,11 @@ export function PortalPropostaForm({
 
   const parecido =
     modoImovel === "fora"
-      ? (imoveis.find((i) => mesmoImovel({ rua, numero, complemento }, { rua: i.rua, numero: i.numero, complemento: i.complemento })) ?? null)
+      ? (imoveis.find(
+          (i) =>
+            (!cidade || !i.cidade || i.cidade.toLowerCase() === cidade.trim().toLowerCase()) &&
+            mesmoImovel({ rua, numero, complemento }, { rua: i.rua, numero: i.numero, complemento: i.complemento })
+        ) ?? null)
       : null;
 
   function adicionarCondicao() {

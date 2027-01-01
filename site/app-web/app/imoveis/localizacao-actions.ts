@@ -35,9 +35,7 @@ export async function removerPontoAction(imovelId: string): Promise<Resposta> {
 
 export async function buscarPontoPelaInscricaoAction(imovelId: string): Promise<Resposta> {
   await requireEdicao("imoveis");
-  // pedido explícito: vale mesmo que o ponto atual tenha sido marcado à mão
-  await prisma.imoveis.update({ where: { id: imovelId }, data: { localizacao_origem: null } });
-  const r = await atualizarLocalizacao(imovelId, 10_000);
+  const r = await atualizarLocalizacao(imovelId, 10_000, true);
   revalidar(imovelId);
   if (r === "localizado") return { ok: true, mensagem: "Achei o lote pela inscrição." };
   if (r === "sem_lote") return { ok: false, mensagem: "A Prefeitura não tem lote com essa inscrição. Confira o número ou marque o ponto no mapa." };

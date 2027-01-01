@@ -68,23 +68,28 @@ export async function pontoPelaInscricao(inscricao: string, esperaMs = 6000): Pr
 export type ResultadoLocalizacao = "localizado" | "sem_lote" | "ignorado" | "falhou";
 
 // Nunca lança erro: localizar é um extra, não pode impedir o cadastro de ser salvo.
-export async function atualizarLocalizacao(imovelId: string, esperaMs = 6000): Promise<ResultadoLocalizacao> {
+// `pedido` = a pessoa clicou em "Buscar pela inscrição": aí um ponto achado substitui o marcado à mão. Sem achar
+// lote (ou sem resposta), o ponto marcado à mão continua como está.
+export async function atualizarLocalizacao(imovelId: string, esperaMs = 6000, pedido = false): Promise<ResultadoLocalizacao> {
   try {
     const imovel = await prisma.imoveis.findUnique({
       where: { id: imovelId },
       select: { inscricao: true, localizacao_origem: true, cidades: { select: { nome: true } }, lojas: { select: { nome: true } } }
     });
-    if (!imovel || imovel.localizacao_origem === ORIGEM_MANUAL) return "ignorado";
+    if (!imovel) return "ignorado";
+    const manual = imovel.localizacao_origem === ORIGEM_MANUAL;
+    if (manual && !pedido) return "ignorado";
 
     const gravar = (ponto: Ponto | null, origem: string | null) =>
       prisma.imoveis.update({ where: { id: imovelId }, data: { latitude: ponto?.latitude ?? null, longitude: ponto?.longitude ?? null, localizacao_origem: origem } });
 
     if (!imovel.inscricao || !prefixosDaInscricao(imovel.inscricao) || !estaEmPortoVelho(imovel.cidades?.nome, imovel.lojas?.nome)) {
-      if (imovel.localizacao_origem) await gravar(null, null);
+      if (imovel.localizacao_origem && !manual) await gravar(null, null);
       return "ignorado";
     }
     const ponto = await pontoPelaInscricao(imovel.inscricao, esperaMs);
-    await gravar(ponto, ponto ? ORIGEM_PREFEITURA : ORIGEM_SEM_LOTE);
+    if (ponto) await gravar(ponto, ORIGEM_PREFEITURA);
+    else if (!manual) await gravar(null, ORIGEM_SEM_LOTE);
     return ponto ? "localizado" : "sem_lote";
   } catch {
     return "falhou";

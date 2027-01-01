@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireEdicao, logAlteracao } from "@/lib/auth";
 import { ORIGEM_MANUAL, atualizarLocalizacao, localizarPendentes } from "@/lib/imoveis/localizacao";
+import { enderecoMaisProximo } from "@/lib/imoveis/ibge";
 
 type Resposta = { ok: boolean; mensagem: string };
 
@@ -38,16 +39,28 @@ export async function buscarPontoPelaInscricaoAction(imovelId: string): Promise<
   const r = await atualizarLocalizacao(imovelId, 10_000, true);
   revalidar(imovelId);
   if (r === "localizado") return { ok: true, mensagem: "Achei o lote pela inscrição." };
-  if (r === "sem_lote") return { ok: false, mensagem: "A Prefeitura não tem lote com essa inscrição. Confira o número ou marque o ponto no mapa." };
-  if (r === "falhou") return { ok: false, mensagem: "O serviço da Prefeitura não respondeu. Tente de novo mais tarde." };
-  return { ok: false, mensagem: "A busca precisa da inscrição municipal completa (14 dígitos) de um imóvel de Porto Velho." };
+  if (r === "pelo_endereco") return { ok: true, mensagem: "Achei pela rua e número (IBGE)." };
+  if (r === "aproximado") return { ok: true, mensagem: "Ponto aproximado, por um número vizinho (IBGE). Confira no mapa." };
+  if (r === "mantido") return { ok: false, mensagem: "Mantive o ponto marcado à mão: a inscrição não achou lote na Prefeitura." };
+  if (r === "sem_lote") return { ok: false, mensagem: "Não achei pela inscrição nem pelo endereço. Confira o cadastro ou marque o ponto no mapa." };
+  if (r === "falhou") return { ok: false, mensagem: "A busca não respondeu. Tente de novo mais tarde." };
+  return { ok: false, mensagem: "A busca precisa da inscrição municipal completa ou de rua e número em Porto Velho ou Jaru." };
+}
+
+// Sugestão para quem marca o pino: o endereço do IBGE mais perto do ponto. Não grava nada.
+export async function enderecoProximoAction(latitude: number, longitude: number): Promise<string | null> {
+  await requireEdicao("imoveis");
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+  const e = await enderecoMaisProximo(latitude, longitude);
+  return e ? `${[`${e.logradouro}, ${e.numero}`, e.bairro, e.cep && `CEP ${e.cep}`].filter(Boolean).join(" - ")} (a ${e.metros} m)` : null;
 }
 
 export async function localizarPendentesAction(): Promise<Resposta> {
   await requireEdicao("imoveis");
   const r = await localizarPendentes();
   revalidatePath("/imoveis/mapa");
-  const partes = [`${r.localizado} imóveis colocados no mapa`, `${r.sem_lote} sem lote na Prefeitura`];
+  const noMapa = r.localizado + r.pelo_endereco + r.aproximado;
+  const partes = [`${noMapa} imóveis colocados no mapa`, `${r.sem_lote} não encontrados`];
   if (r.falhou) partes.push(`${r.falhou} sem resposta do serviço`);
   if (r.restantes) partes.push(`faltam ${r.restantes}, clique de novo`);
   return { ok: true, mensagem: partes.join(" · ") + "." };

@@ -134,7 +134,16 @@ export default async function ImovelDetalhePage({
           </>
         )}
       </div>
-      <div className="text-xs text-gray-400 mb-4">Id imóvel: {imovel.id_legado ?? imovel.id}</div>
+      <div className="text-xs text-gray-400 mb-4">
+        Id imóvel: {imovel.id_legado ?? imovel.id}
+        {imovel.anuncio_contrato && (
+          <span className="text-gray-600">
+            {" "}
+            · Anúncio {imovel.anuncio_id}: {imovel.anuncio_contrato === "Com Representação" ? "com exclusividade" : "sem exclusividade"}
+            {imovel.anuncio_validade && `, vence ${formatData(imovel.anuncio_validade)}`}
+          </span>
+        )}
+      </div>
 
       {imovel.origem === "externo" && (
         <div className="bg-amber-50 border border-amber-200 text-amber-800 text-xs rounded-lg px-3 py-2 mb-4">

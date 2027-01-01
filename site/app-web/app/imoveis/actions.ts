@@ -193,8 +193,9 @@ export async function atualizarImovelAction(_prev: unknown, formData: FormData):
       .catch((erro) => registrarEJogarErro({ entidadeTipo: "imoveis", entidadeId: id, acao: "editar", erro }));
 
     await sincronizarProprietarios(id, formData);
-    // só consulta a Prefeitura quando a inscrição mudou ou o imóvel ainda não foi procurado
-    if (antes.inscricao !== depois.inscricao || antes.cidade_id !== depois.cidade_id || !antes.localizacao_origem) await atualizarLocalizacao(id, 4000);
+    // só procura de novo quando o endereço ou a inscrição mudaram, ou o imóvel ainda não foi procurado
+    const mudouOnde = (["inscricao", "cidade_id", "endereco", "rua", "n_predial"] as const).some((c) => antes[c] !== depois[c]);
+    if (mudouOnde || !antes.localizacao_origem) await atualizarLocalizacao(id, 4000);
 
     await logAlteracao({
       entidadeTipo: "imoveis",

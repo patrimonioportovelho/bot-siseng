@@ -4,6 +4,7 @@ import { Topbar } from "@/components/topbar";
 import { KpiCard } from "@/components/kpi-card";
 import { GraficoBarras } from "@/components/grafico-barras";
 import { prisma } from "@/lib/prisma";
+import { SEM_CARGA } from "@/lib/imoveis/externo";
 import { formatMoeda, resolverPeriodo } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
@@ -35,7 +36,7 @@ export default async function DashboardCorretorPage({
     prisma.imoveis.aggregate({
       _count: true,
       _sum: { valor_venda: true },
-      where: { parceiro_id: id, excluido: false, data_cadastro: { gte: inicio, lt: fimExclusivo } }
+      where: { parceiro_id: id, excluido: false, data_cadastro: { gte: inicio, lt: fimExclusivo }, AND: [SEM_CARGA] }
     }),
     // Locações e Compra e Venda: transações assinadas no período em que este
     // parceiro é o corretor do proprietário OU da contraparte — mesma régua

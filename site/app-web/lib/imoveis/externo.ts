@@ -8,6 +8,10 @@ export const ORIGEM_EXTERNO = "externo";
 // são captação). `origem` só tem "externo" ou nulo.
 export const SEM_EXTERNO_LIVRE = { OR: [{ origem: null }, { parceiro_id: { not: null } }] };
 
+// Anúncios antigos trazidos de uma vez do iList: estão na carteira, mas não são captação do período em que entraram.
+export const ORIGEM_CARGA_ILIST = "ilist";
+export const SEM_CARGA = { OR: [{ origem: null }, { origem: { not: ORIGEM_CARGA_ILIST } }] };
+
 export type EnderecoComparavel = { rua?: string | null; numero?: string | null; complemento?: string | null };
 
 function limpo(v: string | null | undefined): string {

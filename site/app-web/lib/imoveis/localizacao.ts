@@ -1,8 +1,10 @@
 import { prisma } from "@/lib/prisma";
+import { partesDoEndereco } from "@/lib/imoveis/externo";
+import { cidadeDoIbge, numeroDe, procurarNoIbge } from "@/lib/imoveis/ibge";
 
-// Onde fica cada imóvel no mapa. Para Porto Velho, o ponto sai do lote do GeoPortal da Prefeitura (serviço público),
-// achado pela inscrição municipal. Não guardamos o desenho do lote, só o centro. Ponto marcado à mão
-// ("manual") nunca é sobrescrito. Nada vem de geocodificação do Google (os termos não deixam guardar).
+// Onde fica cada imóvel no mapa. Primeiro o lote do GeoPortal da Prefeitura de Porto Velho, achado pela inscrição
+// municipal (só o centro, sem o desenho). Sem isso, rua e número nos endereços do IBGE (Porto Velho e Jaru).
+// Ponto marcado à mão ("manual") nunca é sobrescrito. Nada vem de geocodificação do Google (os termos não deixam guardar).
 
 const GEOSERVER = "https://geoportal.portovelho.ro.gov.br/api/geoserver/geo/ows";
 const CAMADA_LOTE = "geo:bc_lote_geoportal_050724";
@@ -10,6 +12,8 @@ const CAMADA_LOTE = "geo:bc_lote_geoportal_050724";
 export const ORIGEM_PREFEITURA = "prefeitura";
 export const ORIGEM_MANUAL = "manual";
 export const ORIGEM_SEM_LOTE = "nao_encontrado";
+export const ORIGEM_IBGE = "ibge";
+export const ORIGEM_IBGE_APROXIMADO = "ibge_aproximado";
 
 export type Ponto = { latitude: number; longitude: number };
 
@@ -65,52 +69,120 @@ export async function pontoPelaInscricao(inscricao: string, esperaMs = 6000): Pr
   return centroDe(dados.features?.[0]?.geometry);
 }
 
-export type ResultadoLocalizacao = "localizado" | "sem_lote" | "ignorado" | "falhou";
+export type ResultadoLocalizacao = "localizado" | "pelo_endereco" | "aproximado" | "sem_lote" | "mantido" | "ignorado" | "falhou";
+
+const DADOS_PARA_LOCALIZAR = {
+  id: true,
+  inscricao: true,
+  endereco: true,
+  rua: true,
+  n_predial: true,
+  complemento: true,
+  bairro: true,
+  cep: true,
+  localizacao_origem: true,
+  cidades: { select: { nome: true } },
+  lojas: { select: { nome: true } }
+} as const;
+
+type Dados = {
+  inscricao: string | null;
+  endereco: string | null;
+  rua: string | null;
+  n_predial: string | null;
+  complemento: string | null;
+  bairro: string | null;
+  cep: string | null;
+  cidades: { nome: string } | null;
+  lojas: { nome: string } | null;
+};
+
+// O que dá para procurar neste imóvel: lote pela inscrição e/ou rua e número no IBGE.
+function meios(i: Dados) {
+  const pelaInscricao = !!prefixosDaInscricao(i.inscricao) && estaEmPortoVelho(i.cidades?.nome, i.lojas?.nome);
+  const cidade = cidadeDoIbge(i.cidades?.nome, i.lojas?.nome, i.endereco);
+  const partes = partesDoEndereco(i);
+  const peloEndereco = cidade && partes.rua && numeroDe(partes.numero) ? { cidade, partes } : null;
+  return { pelaInscricao, peloEndereco };
+}
 
 // Nunca lança erro: localizar é um extra, não pode impedir o cadastro de ser salvo.
-// `pedido` = a pessoa clicou em "Buscar pela inscrição": aí um ponto achado substitui o marcado à mão. Sem achar
-// lote (ou sem resposta), o ponto marcado à mão continua como está.
+// `pedido` = a pessoa clicou em "Buscar ponto": aí só o lote da Prefeitura substitui o marcado à mão (o ponto do IBGE é
+// menos preciso que o pino), e o CEP não é preenchido (a ficha aberta o apagaria ao salvar).
 export async function atualizarLocalizacao(imovelId: string, esperaMs = 6000, pedido = false): Promise<ResultadoLocalizacao> {
   try {
-    const imovel = await prisma.imoveis.findUnique({
-      where: { id: imovelId },
-      select: { inscricao: true, localizacao_origem: true, cidades: { select: { nome: true } }, lojas: { select: { nome: true } } }
-    });
+    const imovel = await prisma.imoveis.findUnique({ where: { id: imovelId }, select: DADOS_PARA_LOCALIZAR });
     if (!imovel) return "ignorado";
-    const manual = imovel.localizacao_origem === ORIGEM_MANUAL;
+    const origem = imovel.localizacao_origem;
+    const manual = origem === ORIGEM_MANUAL;
     if (manual && !pedido) return "ignorado";
 
-    const gravar = (ponto: Ponto | null, origem: string | null) =>
-      prisma.imoveis.update({ where: { id: imovelId }, data: { latitude: ponto?.latitude ?? null, longitude: ponto?.longitude ?? null, localizacao_origem: origem } });
+    const gravar = (ponto: Ponto | null, novaOrigem: string | null, cep?: string) =>
+      prisma.imoveis.update({
+        where: { id: imovelId },
+        data: { latitude: ponto?.latitude ?? null, longitude: ponto?.longitude ?? null, localizacao_origem: novaOrigem, ...(cep ? { cep } : {}) }
+      });
 
-    if (!imovel.inscricao || !prefixosDaInscricao(imovel.inscricao) || !estaEmPortoVelho(imovel.cidades?.nome, imovel.lojas?.nome)) {
-      if (imovel.localizacao_origem && !manual) await gravar(null, null);
+    const { pelaInscricao, peloEndereco } = meios(imovel);
+    if (!pelaInscricao && !peloEndereco) {
+      if (origem && !manual) await gravar(null, null);
       return "ignorado";
     }
-    const ponto = await pontoPelaInscricao(imovel.inscricao, esperaMs);
-    if (ponto) await gravar(ponto, ORIGEM_PREFEITURA);
-    else if (!manual) await gravar(null, ORIGEM_SEM_LOTE);
-    return ponto ? "localizado" : "sem_lote";
+
+    let prefeituraFalhou = false;
+    if (pelaInscricao) {
+      try {
+        const lote = await pontoPelaInscricao(imovel.inscricao!, esperaMs);
+        if (lote) {
+          await gravar(lote, ORIGEM_PREFEITURA);
+          return "localizado";
+        }
+      } catch {
+        prefeituraFalhou = true;
+        // serviço fora do ar não pode trocar um ponto de lote já conhecido por um menos preciso
+        if (origem === ORIGEM_PREFEITURA) return "falhou";
+      }
+    }
+
+    if (peloEndereco && !manual) {
+      const { cidade, partes } = peloEndereco;
+      const achado = await procurarNoIbge({ cidade, rua: partes.rua, numero: partes.numero, bairro: partes.bairro, cep: imovel.cep || partes.cep });
+      if (achado) {
+        const semCep = !imovel.cep?.trim() && !partes.cep;
+        await gravar(achado, achado.exato ? ORIGEM_IBGE : ORIGEM_IBGE_APROXIMADO, !pedido && achado.exato && semCep ? (achado.cep ?? undefined) : undefined);
+        return achado.exato ? "pelo_endereco" : "aproximado";
+      }
+    }
+
+    if (prefeituraFalhou) return "falhou";
+    if (manual) return "mantido";
+    await gravar(null, ORIGEM_SEM_LOTE);
+    return "sem_lote";
   } catch {
     return "falhou";
   }
 }
 
-// Imóveis com inscrição utilizável que ainda não foram procurados.
+// Imóveis com inscrição ou rua e número que ainda não foram procurados.
 export async function idsPendentesDeLocalizacao(): Promise<string[]> {
   const lista = await prisma.imoveis.findMany({
-    where: { excluido: false, latitude: null, localizacao_origem: null, inscricao: { not: null } },
-    select: { id: true, inscricao: true, cidades: { select: { nome: true } }, lojas: { select: { nome: true } } },
+    where: { excluido: false, latitude: null, localizacao_origem: null },
+    select: DADOS_PARA_LOCALIZAR,
     orderBy: { created_at: "desc" }
   });
-  return lista.filter((i) => prefixosDaInscricao(i.inscricao) && estaEmPortoVelho(i.cidades?.nome, i.lojas?.nome)).map((i) => i.id);
+  return lista
+    .filter((i) => {
+      const m = meios(i);
+      return m.pelaInscricao || m.peloEndereco;
+    })
+    .map((i) => i.id);
 }
 
 // Em lotes pequenos e com limite de tempo, para caber na função do servidor e não sobrecarregar a Prefeitura.
 export async function localizarPendentes(orcamentoMs = 20_000) {
   const ids = await idsPendentesDeLocalizacao();
   const inicio = Date.now();
-  const total: Record<ResultadoLocalizacao, number> = { localizado: 0, sem_lote: 0, ignorado: 0, falhou: 0 };
+  const total: Record<ResultadoLocalizacao, number> = { localizado: 0, pelo_endereco: 0, aproximado: 0, sem_lote: 0, mantido: 0, ignorado: 0, falhou: 0 };
   let feitos = 0;
   while (feitos < ids.length && Date.now() - inicio < orcamentoMs) {
     const grupo = ids.slice(feitos, feitos + 4);

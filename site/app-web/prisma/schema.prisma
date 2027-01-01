@@ -586,6 +586,9 @@ model imoveis {
   // quadro Gestões / Captações ou direto no cadastro do imóvel. ID e link andam juntos (um exige o outro).
   anuncio_id            String?
   anuncio_url           String?
+  // contrato do anúncio no iList ("Com Representação" = exclusividade) e validade
+  anuncio_contrato      String?
+  anuncio_validade      DateTime?               @db.Date
   inscricao             String?
   cep                   String?
   rua                   String?
@@ -616,7 +619,8 @@ model imoveis {
   excluido              Boolean                 @default(false)
   // "externo" = imóvel de fora, criado a partir de uma proposta (sem proprietário nem captador até alguém reivindicar)
   origem                String?
-  // ponto no mapa; localizacao_origem: "prefeitura" (lote pela inscrição) ou "manual" (marcado na tela)
+  // ponto no mapa; localizacao_origem: "prefeitura" (lote pela inscrição), "ibge" (rua e número), "ibge_aproximado"
+  // (número vizinho), "manual" (marcado na tela) ou "nao_encontrado"
   latitude              Float?
   longitude             Float?
   localizacao_origem    String?
@@ -2694,4 +2698,21 @@ model reajustes_aluguel {
   transacoes               transacoes @relation(fields: [transacao_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@unique([transacao_id, aniversario])
+}
+
+// Endereços do IBGE (CNEFE 2022) de Porto Velho e Jaru — ver lib/imoveis/ibge.ts
+model enderecos_ibge {
+  id         BigInt  @id @default(autoincrement())
+  cidade     String
+  rua_chave  String
+  numero     Int
+  logradouro String
+  cep        String?
+  bairro     String?
+  latitude   Float
+  longitude  Float
+  nivel      Int     @db.SmallInt
+
+  @@index([cidade, rua_chave, numero], map: "idx_enderecos_ibge_rua")
+  @@index([latitude, longitude], map: "idx_enderecos_ibge_ponto")
 }

@@ -40,7 +40,7 @@ import {
   whereLojaFiltroMovimentacao,
   whereLojaFiltroParceiro
 } from "@/lib/lojas/filtro";
-import { SEM_EXTERNO_LIVRE } from "@/lib/imoveis/externo";
+import { SEM_CARGA, SEM_EXTERNO_LIVRE } from "@/lib/imoveis/externo";
 
 export const dynamic = "force-dynamic";
 
@@ -308,7 +308,7 @@ export default async function DashboardPage({
       }
     }),
     prisma.imoveis.count({
-      where: { excluido: false, data_cadastro: { gte: inicio, lt: fimExclusivo }, ...whereLojaFiltro(lojasFiltro), AND: [SEM_EXTERNO_LIVRE] }
+      where: { excluido: false, data_cadastro: { gte: inicio, lt: fimExclusivo }, ...whereLojaFiltro(lojasFiltro), AND: [SEM_EXTERNO_LIVRE, SEM_CARGA] }
     }),
     // Transações "recentes" agora significa "assinadas dentro do período
     // selecionado", ordenadas pela própria Data de assinatura — não mais
@@ -468,7 +468,8 @@ export default async function DashboardPage({
         excluido: false,
         parceiro_id: { not: null },
         data_cadastro: { gte: inicio, lt: fimExclusivo },
-        ...whereLojaFiltro(lojasFiltro)
+        ...whereLojaFiltro(lojasFiltro),
+        AND: [SEM_CARGA]
       },
       _count: { _all: true }
     })

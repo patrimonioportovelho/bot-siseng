@@ -24,7 +24,7 @@ export default async function MapaDeImoveisPage() {
       orderBy: { created_at: "desc" },
       select: {
         id: true, id_legado: true, endereco: true, tipo_imovel: true, valor_venda: true, valor_avaliacao: true,
-        origem: true, latitude: true, longitude: true, parceiros: { select: { nome: true } }
+        origem: true, latitude: true, longitude: true, localizacao_origem: true, anuncio_contrato: true, parceiros: { select: { nome: true } }
       }
     }),
     idsPendentesDeLocalizacao()
@@ -44,7 +44,9 @@ export default async function MapaDeImoveisPage() {
           valorVenda: i.valor_venda == null ? null : Number(i.valor_venda),
           valorAvaliacao: i.valor_avaliacao == null ? null : Number(i.valor_avaliacao),
           corretor: i.parceiros?.nome ?? null,
-          externo: i.origem === ORIGEM_EXTERNO
+          externo: i.origem === ORIGEM_EXTERNO,
+          aproximado: i.localizacao_origem === "ibge_aproximado",
+          contrato: i.anuncio_contrato
         }]
   );
   const semPonto = imoveis.filter((i) => i.latitude == null || i.longitude == null);
@@ -62,7 +64,8 @@ export default async function MapaDeImoveisPage() {
           <p className="text-[11px] text-gray-500">
             {pontos.length} no mapa · {semPonto.length} sem localização ·{" "}
             <span className="inline-block w-2.5 h-2.5 rounded-full bg-primary align-middle" /> da casa{" "}
-            <span className="inline-block w-2.5 h-2.5 rounded-full align-middle ml-1" style={{ background: "#c97a1a" }} /> externo
+            <span className="inline-block w-2.5 h-2.5 rounded-full align-middle ml-1" style={{ background: "#c97a1a" }} /> externo{" "}
+            <span className="inline-block w-2.5 h-2.5 rounded-full align-middle ml-1 border-[3px] border-primary bg-white" /> aproximado · endereços: IBGE
           </p>
         </div>
         {podeEditar && <BotaoLocalizarPendentes quantidade={pendentes.length} />}

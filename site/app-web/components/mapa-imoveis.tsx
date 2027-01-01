@@ -20,6 +20,8 @@ export type PontoDoMapa = {
   valorAvaliacao: number | null;
   corretor: string | null;
   externo: boolean;
+  aproximado: boolean;
+  contrato: string | null;
 };
 
 // Texto sempre por textContent: endereço e nomes vêm de digitação.
@@ -36,6 +38,8 @@ function balao(p: PontoDoMapa): HTMLElement {
   linha([p.tipo, p.externo ? "Externo" : null, p.corretor ?? "sem corretor"].filter(Boolean).join(" · "), "color:#6b7280;margin-bottom:4px");
   linha(`Venda: ${p.valorVenda ? formatMoeda(p.valorVenda) : "—"}`);
   if (p.valorAvaliacao) linha(`Avaliação: ${formatMoeda(p.valorAvaliacao)}`);
+  if (p.contrato) linha(p.contrato === "Com Representação" ? "Com exclusividade" : "Sem exclusividade");
+  if (p.aproximado) linha("Ponto aproximado", "color:#b45309");
   const link = document.createElement("a");
   link.href = `/imoveis/${p.id}`;
   link.textContent = "Abrir cadastro";
@@ -58,11 +62,13 @@ export function MapaImoveis({ pontos }: { pontos: PontoDoMapa[] }) {
       mapa = L.map(alvo.current, { maxZoom: 21 }).setView(CENTRO_PORTO_VELHO, 12);
       const grupo = new MarkerClusterGroup({ maxClusterRadius: 45 });
       for (const p of pontos) {
+        const cor = p.externo ? "#c97a1a" : "#04075c";
+        // aproximado: bolinha vazada, para ninguém tomar como o lugar exato
         const icone = L.divIcon({
           className: "",
           iconSize: [18, 18],
           iconAnchor: [9, 9],
-          html: `<span style="display:block;width:18px;height:18px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 4px rgba(0,0,0,.5);background:${p.externo ? "#c97a1a" : "#04075c"}"></span>`
+          html: `<span style="display:block;width:18px;height:18px;border-radius:50%;border:${p.aproximado ? `4px solid ${cor}` : "2px solid #fff"};box-shadow:0 0 4px rgba(0,0,0,.5);background:${p.aproximado ? "#fff" : cor};box-sizing:border-box"></span>`
         });
         grupo.addLayer(L.marker([p.latitude, p.longitude], { icon: icone, title: p.titulo }).bindPopup(() => balao(p)) as never);
       }
@@ -99,7 +105,7 @@ export function BotaoLocalizarPendentes({ quantidade }: { quantidade: number }) 
           }
           className="text-xs bg-primary text-white rounded-lg px-3 py-1.5 font-semibold disabled:opacity-50"
         >
-          {rodando ? "Buscando na Prefeitura..." : `Buscar pela inscrição (${quantidade})`}
+          {rodando ? "Buscando..." : `Buscar pontos que faltam (${quantidade})`}
         </button>
       )}
       {mensagem && <span className="text-[11px] text-gray-500">{mensagem}</span>}

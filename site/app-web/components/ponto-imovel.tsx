@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import "leaflet/dist/leaflet.css";
 import { montarFundos } from "@/lib/mapa/fundos";
 import { CENTRO_PORTO_VELHO } from "@/components/mapa-imoveis";
-import { salvarPontoAction, removerPontoAction, buscarPontoPelaInscricaoAction } from "@/app/imoveis/localizacao-actions";
+import { salvarPontoAction, removerPontoAction, buscarPontoPelaInscricaoAction, enderecoProximoAction } from "@/app/imoveis/localizacao-actions";
 
 type Marcado = { latitude: number; longitude: number };
 
@@ -27,6 +27,7 @@ export function PontoImovel({
   const alvo = useRef<HTMLDivElement>(null);
   const [novo, setNovo] = useState<Marcado | null>(null);
   const [mensagem, setMensagem] = useState("");
+  const [proximo, setProximo] = useState("");
   const [rodando, iniciar] = useTransition();
   const temPonto = latitude != null && longitude != null;
 
@@ -52,6 +53,10 @@ export function PontoImovel({
           else marcador = L.marker(e.latlng, { icon: icone }).addTo(mapa!);
           setNovo({ latitude: e.latlng.lat, longitude: e.latlng.lng });
           setMensagem("");
+          setProximo("");
+          enderecoProximoAction(e.latlng.lat, e.latlng.lng)
+            .then((t) => vivo && setProximo(t ?? ""))
+            .catch(() => {});
         });
       }
       await montarFundos(L, mapa, () => vivo);
@@ -67,6 +72,7 @@ export function PontoImovel({
       const r = await acao();
       setMensagem(r.mensagem);
       setNovo(null);
+      setProximo("");
       router.refresh();
     });
 
@@ -78,14 +84,19 @@ export function PontoImovel({
       <p className="text-[11px] text-gray-500 mb-2">
         {!temPonto
           ? origem === "nao_encontrado"
-            ? "A Prefeitura não tem lote com essa inscrição."
+            ? "Não achei pela inscrição nem pelo endereço."
             : "Este imóvel ainda não está no mapa."
           : origem === "manual"
             ? "Ponto marcado à mão."
-            : "Ponto calculado pelo lote da Prefeitura (inscrição municipal)."}
+            : origem === "ibge"
+              ? "Ponto pela rua e número (IBGE, Censo 2022)."
+              : origem === "ibge_aproximado"
+                ? "Ponto APROXIMADO, por um número vizinho (IBGE, Censo 2022). Confira."
+                : "Ponto calculado pelo lote da Prefeitura (inscrição municipal)."}
         {podeEditar && " Clique no mapa para marcar ou corrigir."}
       </p>
       <div ref={alvo} className="relative z-0 h-64 w-full rounded-lg border border-gray-200 overflow-hidden" />
+      {proximo && <p className="text-[11px] text-gray-600 mt-2">Endereço mais próximo do pino (IBGE): <strong>{proximo}</strong></p>}
       {podeEditar && (
         <div className="flex items-center gap-2 flex-wrap mt-2">
           {novo && (
@@ -94,7 +105,7 @@ export function PontoImovel({
             </button>
           )}
           <button type="button" disabled={rodando} onClick={() => rodar(() => buscarPontoPelaInscricaoAction(imovelId))} className={`${botao} bg-white text-gray-700 border-gray-300`}>
-            Buscar pela inscrição
+            Buscar ponto
           </button>
           {temPonto && (
             <button type="button" disabled={rodando} onClick={() => rodar(() => removerPontoAction(imovelId))} className={`${botao} bg-white text-gray-500 border-gray-300`}>

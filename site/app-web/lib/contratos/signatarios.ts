@@ -4,6 +4,10 @@ export const QUALIFICACOES = [
   { id: "seller", rotulo: "Parte vendedora" },
   { id: "buyer", rotulo: "Parte compradora" },
   { id: "witness", rotulo: "Testemunha" },
+  { id: "lessee", rotulo: "Locatário" },
+  { id: "lessor", rotulo: "Locador" },
+  { id: "surety", rotulo: "Fiador" },
+  { id: "administrator", rotulo: "Administrador" },
   { id: "broker", rotulo: "Corretor(a)" },
   { id: "intervening", rotulo: "Interveniente" },
   { id: "intermediary", rotulo: "Intermediário(a)" },
@@ -11,7 +15,7 @@ export const QUALIFICACOES = [
 ] as const;
 
 export type Canal = "email" | "whatsapp";
-export type SignatarioForm = { nome: string; email: string; cpf: string; telefone: string; nascimento: string; papel: string; role: string; canal: Canal };
+export type SignatarioForm = { nome: string; email: string; cpf: string; telefone: string; nascimento: string; papel: string; role: string; canal: Canal; opcional?: boolean };
 export type Signatario = SignatarioForm & { signer_id?: string; assinado_em?: string | null; recusou?: string | null };
 
 export const digitos = (v: string) => v.replace(/\D/g, "");

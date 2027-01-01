@@ -34,7 +34,7 @@ export function AssinaturaClicksign({ transacaoId, contratoId, status, dados, po
 
   function preparar() {
     setMsg(null);
-    setLista([...dados.sugeridos, testemunhaVazia(), testemunhaVazia()].map((s) => ({ ...s, incluir: true })));
+    setLista([...dados.sugeridos, testemunhaVazia(), testemunhaVazia()].map((s) => ({ ...s, incluir: !s.opcional })));
     setAberto(true);
   }
   const mudar = (i: number, campo: keyof SignatarioForm | "incluir", valor: string | boolean) => setLista((l) => l.map((s, k) => (k === i ? { ...s, [campo]: valor, ...(campo === "role" ? { papel: QUALIFICACOES.find((q) => q.id === valor)?.rotulo ?? s.papel } : {}) } : s)));
@@ -141,7 +141,7 @@ export function AssinaturaClicksign({ transacaoId, contratoId, status, dados, po
       {status === "definitivo" && aberto && dados.pendente.length === 0 && (
         <div className="flex flex-col gap-2">
           <p className="text-[11px] text-gray-600">
-            Confira quem vai assinar. Depois de enviado, não dá para trocar ninguém sem cancelar o envio. O que você mudar aqui vale só para este envio (o cadastro não muda). Testemunha deixada em branco fica de fora. WhatsApp é cobrado à parte pela Clicksign.
+            Confira quem vai assinar. Depois de enviado, não dá para trocar ninguém sem cancelar o envio. O que você mudar aqui vale só para este envio (o cadastro não muda). Quem está desmarcado não assina. Testemunha deixada em branco fica de fora. WhatsApp é cobrado à parte pela Clicksign.
           </p>
           {lista.map((s, i) => {
             const erros = s.incluir && !emBranco(s) ? problemasDoSignatario(s) : [];

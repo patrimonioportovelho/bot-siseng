@@ -8,7 +8,7 @@ import type { SignatarioForm } from "@/lib/contratos/signatarios";
 import { prisma } from "@/lib/prisma";
 import { MODELOS_CONTRATO, modeloDaTransacao } from "@/lib/contratos/modelos";
 
-// Ações do bloco "Contrato" da transação (compra e venda ou locação sem administração). Cada uma exige edição no módulo do
+// Ações do bloco "Contrato" da transação (compra e venda ou locação, com ou sem administração). Cada uma exige edição no módulo do
 // contrato (Compra e Venda ou Locação) e o PIN de quem
 // age (conferido dentro do serviço). Em produção o Next mascara erros lançados, então tudo volta como { ok, erro }.
 type R<T = object> = ({ ok: true } & T) | { ok: false; erro: string };

@@ -23,7 +23,10 @@ export async function registrarNaTransacao(tx: Tx, transacaoId: string, ator: At
   if (!t) return;
   const antes: Record<string, unknown> = {};
   const depois: { andamento?: string; data_assinatura?: Date } = {};
-  if (d.evento === "assinado") {
+  // Locação: a data que já estava na transação é o início escrito no contrato (e a base do reajuste);
+  // a assinatura pela Clicksign (sem ator) não troca essa data.
+  const manterInicio = !ator && t.tipo === "Locação" && t.data_assinatura !== null;
+  if (d.evento === "assinado" && !manterInicio) {
     const data = new Date(`${d.data}T00:00:00.000Z`);
     if (t.data_assinatura?.getTime() !== data.getTime()) {
       antes.data_assinatura = t.data_assinatura;

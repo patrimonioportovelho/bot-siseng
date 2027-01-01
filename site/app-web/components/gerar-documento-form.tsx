@@ -5,9 +5,6 @@ import type { TipoDocumento } from "@/lib/documentos/campos";
 import { buscarRegistrosAction, gerarDocumentoAction, type OpcaoRegistro } from "@/lib/documentos/actions";
 
 const MODELOS: { valor: TipoDocumento; label: string }[] = [
-  { valor: "contrato_locacao", label: "Contrato de locação (com administração)" },
-  { valor: "contrato_locacao_sem_administracao", label: "Contrato de locação (sem administração)" },
-  { valor: "contrato_compra_venda", label: "Contrato de compra e venda" },
   { valor: "carta_preferencia", label: "Carta de preferência" },
   { valor: "contrato_associacao_corretor", label: "Contrato de associação do corretor" },
   { valor: "contrato_associacao_corretor_estagiario", label: "Contrato de associação de estagiário" },
@@ -40,7 +37,7 @@ const DICA_BUSCA: Partial<Record<TipoDocumento, string>> = {
 };
 
 export function GerarDocumentoForm() {
-  const [tipoDocumento, setTipoDocumento] = useState<TipoDocumento>("contrato_locacao");
+  const [tipoDocumento, setTipoDocumento] = useState<TipoDocumento>("carta_preferencia");
   const [termo, setTermo] = useState("");
   const [opcoes, setOpcoes] = useState<OpcaoRegistro[]>([]);
   const [selecionado, setSelecionado] = useState<string>("");

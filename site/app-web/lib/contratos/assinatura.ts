@@ -1,10 +1,11 @@
-// Assinatura eletrônica do contrato definitivo pela Clicksign (16/12/2026, começando pela compra e venda).
+// Assinatura eletrônica do contrato definitivo pela Clicksign (16/12/2026, compra e venda e, desde 01/01/2027, locação com administração).
 // O envio exige o PIN; depois disso o contrato fica "em_assinatura" e só sai dali assinado ou com o envio cancelado.
 import { prisma } from "@/lib/prisma";
 import { verificarPin } from "@/lib/pin";
 import { baixarDocumentoGerado, criarUrlAssinadaDocumentoGerado, subirDocumentoGerado } from "@/lib/supabase-admin";
 import { novoEvento, sha256, type Ator } from "@/lib/contratos/cadeia";
 import { cadastroPendente } from "@/lib/contratos/servico";
+import { MODELOS_CONTRATO, type ModeloContrato } from "@/lib/contratos/modelos";
 import { concluirDoDocumento, diaDe } from "@/lib/gestoes/conclusao";
 import { registrarNaTransacao } from "@/lib/transacoes/contrato-assinado";
 import type { SignatarioGestao } from "@/lib/gestoes/assinatura-tipos";
@@ -46,7 +47,8 @@ export async function enviarParaAssinatura(ator: Ator, contratoId: string, lista
   if (problemas.length) return { ok: false, erro: problemas.join(" ") };
 
   const c = await prisma.contratos_cv.findUnique({ where: { id: contratoId } });
-  if (!c || c.modelo !== "compra_venda") return { ok: false, erro: "A assinatura pela Clicksign vale, por enquanto, só para a compra e venda." };
+  const m = c && Object.hasOwn(MODELOS_CONTRATO, c.modelo) ? MODELOS_CONTRATO[c.modelo as ModeloContrato] : null;
+  if (!c || !m?.clicksign) return { ok: false, erro: "Este contrato ainda não é enviado pela Clicksign. Use “Marcar como assinado”." };
   if (c.status !== "definitivo") return { ok: false, erro: "Só o contrato definitivo pode ser enviado para assinatura." };
   let pendente: string[];
   try {
@@ -55,7 +57,11 @@ export async function enviarParaAssinatura(ator: Ator, contratoId: string, lista
     return { ok: false, erro: "Não consegui conferir o cadastro agora, por isso nada foi enviado. Tente de novo." };
   }
   if (pendente.length) return { ok: false, erro: `Envio travado: o cadastro mudou depois do contrato definitivo (${pendente.join(", ")}). Reabra para edição, atualize o contrato e gere o definitivo de novo.` };
-  const versao = await prisma.contratos_cv_versoes.findFirst({ where: { contrato_id: c.id, tipo: "definitivo", numero: c.versao_atual }, select: { numero: true, pdf_caminho: true, pdf_sha256: true } });
+  const versao = await prisma.contratos_cv_versoes.findFirst({ where: { contrato_id: c.id, tipo: "definitivo", numero: c.versao_atual }, select: { numero: true, pdf_caminho: true, pdf_sha256: true, texto: true } });
+  // assinatura eletrônica não tem como preencher à mão depois: início e término em branco não podem ir
+  if (m.modulo === "locacao" && Array.isArray(versao?.texto) && versao.texto.some((p) => /_{2,}\s*\/\s*_{2,}/.test(String(p)))) {
+    return { ok: false, erro: "O contrato está com data em branco (início ou término). Informe a Data de assinatura na transação (é o início da locação), atualize o contrato — ou preencha em “Editar texto” — e gere o definitivo de novo." };
+  }
   const pdf = versao?.pdf_caminho ? await baixarDocumentoGerado(versao.pdf_caminho) : null;
   if (!versao || !pdf) return { ok: false, erro: "Não encontrei o PDF do contrato definitivo." };
   if (versao.pdf_sha256 && sha256(pdf) !== versao.pdf_sha256) return { ok: false, erro: "O PDF guardado não confere com o do definitivo. Não envie: avise a diretoria." };
@@ -71,7 +77,7 @@ export async function enviarParaAssinatura(ator: Ator, contratoId: string, lista
   let ativado = false;
   try {
     envelope = await clicksign.criarEnvelope({
-      name: `Contrato de compra e venda ${identificador}`,
+      name: `Contrato de ${m.nome} ${identificador}`,
       locale: "pt-BR",
       auto_close: true,
       block_after_refusal: true,

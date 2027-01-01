@@ -269,11 +269,18 @@ async function assinaturaDaTela(contratoId: string, partes: Awaited<ReturnType<t
     role,
     canal: p.email?.includes("@") ? "email" : "whatsapp"
   });
-  const daTransacao = (partes?.pessoas ?? []).map((p) => paraAssinar(p, p.nascimento, p.papel, p.tipo === "corretor" ? "broker" : p.papel === m.dono ? "seller" : "buyer"));
+  // na locação com administração a JV assina pelo locador: ele e os corretores aparecem desmarcados
+  const daTransacao = (partes?.pessoas ?? []).map((p) => ({
+    ...paraAssinar(p, p.nascimento, p.papel, p.tipo === "corretor" ? "broker" : p.papel === m.dono ? m.roleDono : m.roleOutro),
+    opcional: m.jvAssinaPeloDono && (p.tipo === "corretor" || p.papel === m.dono)
+  }));
+  const obrigatorios = daTransacao.filter((s) => !s.opcional);
+  const comJV = rep ? incluirImobiliaria(obrigatorios, paraAssinar({ ...rep, nome: NOME_DA_IMOBILIARIA }, rep.data_nascimento, m.papelJV, m.roleJV)) : obrigatorios;
+  const jaEntrou = new Set(comJV.map((s) => s.email.trim().toLowerCase()).filter(Boolean));
   return {
     configurado: clicksignConfigurado(),
     teste: clicksignDeTeste(),
-    sugeridos: rep ? incluirImobiliaria(daTransacao, paraAssinar({ ...rep, nome: NOME_DA_IMOBILIARIA }, rep.data_nascimento, "JV Imobiliária", "intermediary")) : daTransacao,
+    sugeridos: [...comJV, ...daTransacao.filter((s) => s.opcional && !jaEntrou.has(s.email.trim().toLowerCase()))],
     pendente: [],
     envio: a
       ? { status: a.status, versao: a.versao_numero, em: a.criado_em.toISOString(), por: a.criado_por_nome, aviso: a.aviso, temPdf: !!a.pdf_assinado_caminho, signatarios: a.signatarios as unknown as Signatario[] }
@@ -336,7 +343,7 @@ export async function carregarContrato(transacaoId: string, modelo: ModeloContra
   return {
     ...base,
     assinatura:
-      c.modelo === "compra_venda"
+      m.clicksign
         ? { ...(await assinaturaDaTela(c.id, partes, m)), pendente: c.status === "definitivo" ? await cadastroPendente({ ...c, transacao_id: transacaoId }).catch(() => ["não consegui conferir o cadastro"]) : [] }
         : null,
     contrato: {
@@ -386,7 +393,7 @@ const doProcesso = async (contratoId: string) => {
   const c = await prisma.contratos_cv.findUnique({ where: { id: contratoId } });
   return c?.transacao_id ? { ...c, transacao_id: c.transacao_id } : null;
 };
-const modeloDe = (c: { modelo: string }) => (c.modelo === "locacao_sem_adm" ? "locacao_sem_adm" : "compra_venda") as ModeloContrato;
+const modeloDe = (c: { modelo: string }): ModeloContrato => (Object.hasOwn(MODELOS_CONTRATO, c.modelo) ? (c.modelo as ModeloContrato) : "compra_venda");
 
 export async function abrirContrato(ator: Ator, transacaoId: string, pin: string): Promise<Resp<{ id: string }>> {
   const p = await comPin(ator, pin);

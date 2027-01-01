@@ -416,7 +416,7 @@ export default async function TransacaoDetalhePage({
             <ContratoCV
               transacaoId={transacao.id}
               dados={dadosContrato}
-              avisoInicial={semDefinicao ? "O cadastro ainda não diz se esta locação tem administração. Inicie aqui somente se for SEM administração; com administração, o contrato continua sendo gerado em Documentos." : undefined}
+              avisoInicial={semDefinicao ? "O cadastro ainda não diz se esta locação tem administração, por isso o modelo é o SEM administração. Se tiver, edite a transação e vincule a administração antes de iniciar o contrato." : undefined}
               podeEditar={!!session && nivelEmModulos(acessosDaSessao(session), [MODELOS_CONTRATO[modeloContrato].modulo]) === "editar"}
             />
           ) : null

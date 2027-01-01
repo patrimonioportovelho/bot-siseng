@@ -286,14 +286,20 @@ function lerRodape(zip: PizZip): LinhaRodape[] {
   for (const m of xml.matchAll(/<w:p(?:\s[^>]*?)?\/>|<w:p(?:\s[^>]*)?>[\s\S]*?<\/w:p>/g)) {
     const pPr = m[0].match(/<w:pPr>[\s\S]*?<\/w:pPr>/)?.[0] ?? "";
     const jc = pPr.match(/<w:jc w:val="(\w+)"/)?.[1];
-    const segmentos: SegmentoRodape[] = [];
+    const alinhamento: ParagrafoPdf["alinhamento"] = jc === "right" || jc === "end" ? "right" : jc === "center" ? "center" : "left";
+    const entrelinha = Number(pPr.match(/<w:spacing[^>]*w:line="(\d+)"/)?.[1] ?? 276) / 240;
+    let segmentos: SegmentoRodape[] = [];
     let campo: string | null = null;
     let resultado = false;
     for (const run of m[0].matchAll(/<w:r(?:\s[^>]*)?>([\s\S]*?)<\/w:r>/g)) {
       const estilo = estiloDoRun(run[1].match(/<w:rPr>[\s\S]*?<\/w:rPr>/)?.[0] ?? "");
       // um mesmo trecho pode trazer o início, a instrução e o fim do campo
-      for (const tk of run[1].matchAll(/<w:fldChar w:fldCharType="(\w+)"[^>]*\/>|<w:instrText[^>]*>([^<]*)<\/w:instrText>|<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>/g)) {
-        if (tk[1] === "begin") {
+      for (const tk of run[1].matchAll(/<w:fldChar w:fldCharType="(\w+)"[^>]*\/>|<w:instrText[^>]*>([^<]*)<\/w:instrText>|<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>|<w:br\b[^>]*\/>/g)) {
+        if (tk[0].startsWith("<w:br")) {
+          // quebra de linha dentro do parágrafo do rodapé
+          linhas.push({ alinhamento, segmentos, entrelinha });
+          segmentos = [];
+        } else if (tk[1] === "begin") {
           campo = "";
           resultado = false;
         } else if (tk[1] === "separate") {
@@ -310,11 +316,7 @@ function lerRodape(zip: PizZip): LinhaRodape[] {
         } else if (tk[3] && !resultado) segmentos.push({ texto: desesc(tk[3]), estilo });
       }
     }
-    linhas.push({
-      alinhamento: jc === "right" || jc === "end" ? "right" : jc === "center" ? "center" : "left",
-      segmentos,
-      entrelinha: Number(pPr.match(/<w:spacing[^>]*w:line="(\d+)"/)?.[1] ?? 276) / 240
-    });
+    linhas.push({ alinhamento, segmentos, entrelinha });
   }
   return linhas;
 }

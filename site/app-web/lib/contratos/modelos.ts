@@ -1,7 +1,7 @@
 // Contratos que passam pelo fluxo controlado (PIN, versões, histórico, editor em blocos). Arquivo puro: tela e servidor.
 // Para incluir outro contrato: acrescentar aqui, o montador de dados em lib/documentos/gerar.ts e a conferência.
 
-export type ModeloContrato = "compra_venda" | "locacao_sem_adm";
+export type ModeloContrato = "compra_venda" | "locacao_sem_adm" | "locacao_com_adm";
 
 export const MODELOS_CONTRATO = {
   compra_venda: {
@@ -16,7 +16,14 @@ export const MODELOS_CONTRATO = {
     corretorDono: "Corretor do vendedor",
     corretorOutro: "Corretor do comprador",
     rotuloValor: "Valor da venda",
-    identificador: "compra e venda"
+    identificador: "compra e venda",
+    // assinatura eletrônica: como cada um entra na Clicksign
+    clicksign: true,
+    roleDono: "seller",
+    roleOutro: "buyer",
+    papelJV: "JV Imobiliária",
+    roleJV: "intermediary",
+    jvAssinaPeloDono: false
   },
   locacao_sem_adm: {
     titulo: "Contrato de Locação (sem administração)",
@@ -29,7 +36,33 @@ export const MODELOS_CONTRATO = {
     corretorDono: "Corretor do locador",
     corretorOutro: "Corretor do locatário",
     rotuloValor: "Valor do aluguel",
-    identificador: "locação sem administração"
+    identificador: "locação sem administração",
+    clicksign: false,
+    roleDono: "lessor",
+    roleOutro: "lessee",
+    papelJV: "JV Imobiliária",
+    roleJV: "intermediary",
+    jvAssinaPeloDono: false
+  },
+  locacao_com_adm: {
+    titulo: "Contrato de Locação (com administração)",
+    nome: "locação",
+    negocio: "locação",
+    tipoDocumento: "contrato_locacao",
+    modulo: "locacao",
+    dono: "Locador",
+    outro: "Locatário",
+    corretorDono: "Corretor do locador",
+    corretorOutro: "Corretor do locatário",
+    rotuloValor: "Valor do aluguel",
+    identificador: "locação com administração",
+    clicksign: true,
+    roleDono: "lessor",
+    roleOutro: "lessee",
+    papelJV: "Administradora (JV Imobiliária)",
+    roleJV: "administrator",
+    // a JV assina pelo locador (mandato): o locador não é signatário
+    jvAssinaPeloDono: true
   }
 } as const;
 
@@ -50,6 +83,6 @@ export function administracaoDaLocacao(t: DadosLocacao): Administracao {
 // Na locação ainda indefinida (em elaboração) o bloco aparece, e quem inicia confirma que é sem administração.
 export function modeloDaTransacao(t: { tipo: string } & DadosLocacao): ModeloContrato | null {
   if (t.tipo === "Compra e Venda") return "compra_venda";
-  if (t.tipo === "Locação" && administracaoDaLocacao(t) !== "com") return "locacao_sem_adm";
+  if (t.tipo === "Locação") return administracaoDaLocacao(t) === "com" ? "locacao_com_adm" : "locacao_sem_adm";
   return null;
 }

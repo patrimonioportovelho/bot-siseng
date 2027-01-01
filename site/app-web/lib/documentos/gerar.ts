@@ -77,7 +77,7 @@ export const ENTIDADE_POR_DOCUMENTO: Record<TipoDocumento, GerarDocumentoParams[
 
 export async function gerarDocumento(params: GerarDocumentoParams): Promise<string> {
   // Estes contratos têm fluxo próprio (PIN, versões, histórico de quem editou): não saem pelo gerador avulso.
-  if (params.tipoDocumento === "contrato_compra_venda" || params.tipoDocumento === "contrato_locacao_sem_administracao") {
+  if (["contrato_compra_venda", "contrato_locacao", "contrato_locacao_sem_administracao"].includes(params.tipoDocumento)) {
     throw new Error("Este contrato é gerado na própria transação (bloco “Contrato”), com PIN e histórico de quem editou.");
   }
   if (params.tipoDocumento === "contrato_administracao") {
@@ -728,13 +728,6 @@ async function montarDadosTransacao(
   const proprietarios = await comSociosRepresentantes(proprietariosBrutos);
   const interessados = await comSociosRepresentantes(interessadosBrutos);
 
-  // Data impressa como "assinatura" no contrato: a data de assinatura que o
-  // administrativo cadastrou (quando já existe) ou, se ainda não existe — caso
-  // de toda transação nova —, o dia em que o documento está sendo GERADO
-  // (hoje em Porto Velho, não o dia UTC do servidor). A data de assinatura do
-  // cadastro continua só do administrativo: gerar o contrato não grava nada.
-  const hoje = hojeComoDataCalendario();
-  const dataAssinaturaContrato = t.data_assinatura ?? hoje;
   const idTransacao = t.id_legado ?? t.id;
 
   // Os dois contratos de locação (com e sem administração) usam o mesmo
@@ -777,13 +770,12 @@ async function montarDadosTransacao(
       // TextoFinalidadeLocacao sozinho ("Residencial") não encaixa na frase.
       FinalidadeUso: finalidadeUsoTexto(t.finalidade_locacao),
       PrazoContrato: t.prazo_contrato_meses ?? "",
-      // Sem administração (fluxo controlado): a data só existe depois de assinado, então antes disso sai em branco.
-      DataAssinatura: tipoDocumento === "contrato_locacao_sem_administracao" && !t.data_assinatura ? "____/____/______" : dataCurta(dataAssinaturaContrato),
-      // Sem Data de vencimento cadastrada (transação nova do portal, antes do
-      // administrativo informar a assinatura), calcula o término pelo prazo
-      // a partir da data impressa em "Início" — mesma conta do formulário do
-      // administrativo (assinatura + meses). Sem prazo, fica em branco.
-      DataVencimento: tipoDocumento === "contrato_locacao_sem_administracao" && !t.data_assinatura && !t.data_vencimento ? "____/____/______" : dataCurta(t.data_vencimento ?? terminoPeloPrazo(dataAssinaturaContrato, t.prazo_contrato_meses)),
+      // Fluxo controlado: sem a data na transação sai em branco (a data de hoje faria o "cadastro mudou" todo dia).
+      DataAssinatura: t.data_assinatura ? dataCurta(t.data_assinatura) : "____/____/______",
+      // Sem Data de vencimento cadastrada, calcula o término pelo prazo a partir
+      // da data de "Início" — mesma conta do formulário do administrativo
+      // (assinatura + meses). Sem nenhuma das duas, fica em branco.
+      DataVencimento: t.data_vencimento ? dataCurta(t.data_vencimento) : t.data_assinatura ? dataCurta(terminoPeloPrazo(t.data_assinatura, t.prazo_contrato_meses)) : "____/____/______",
       ValorTransacao: numero(t.valor_transacao),
       DiaVencimento: t.dia_vencimento ?? "",
       FormaPagamento: t.forma_pagamento ?? "",
@@ -792,7 +784,7 @@ async function montarDadosTransacao(
       ValorCaucao: t.valor_caucao != null ? numero(t.valor_caucao) : "",
       PgCaucao: t.pg_caucao ?? "",
       Loja: t.lojas.nome,
-      DataAssinaturaExtenso: tipoDocumento === "contrato_locacao_sem_administracao" && !t.data_assinatura ? "____ de ____________________ de ______" : dataPorExtenso(dataAssinaturaContrato),
+      DataAssinaturaExtenso: t.data_assinatura ? dataPorExtenso(t.data_assinatura) : "____ de ____________________ de ______",
       // Rodapé: identificador da transação e, se vinculada a uma
       // administração, o identificador dela também.
       IdTransacao: idTransacao,
@@ -1379,11 +1371,13 @@ async function montarDadosMovimentacao(
 
 // Contratos controlados (lib/contratos): as etapas separadas, para o fluxo poder retocar o .docx (faixa de minuta,
 // linha de verificação) antes de converter para PDF e guardar.
-export async function montarDadosContrato(tipoDocumento: "contrato_compra_venda" | "contrato_locacao_sem_administracao", transacaoId: string): Promise<Record<string, unknown>> {
+export type TipoContratoControlado = "contrato_compra_venda" | "contrato_locacao" | "contrato_locacao_sem_administracao";
+
+export async function montarDadosContrato(tipoDocumento: TipoContratoControlado, transacaoId: string): Promise<Record<string, unknown>> {
   return montarDadosTransacao(tipoDocumento, transacaoId);
 }
 
-export async function preencherContrato(tipoDocumento: "contrato_compra_venda" | "contrato_locacao_sem_administracao", dados: Record<string, unknown>): Promise<Buffer> {
+export async function preencherContrato(tipoDocumento: TipoContratoControlado, dados: Record<string, unknown>): Promise<Buffer> {
   return preencherTemplate(ARQUIVO_TEMPLATE[tipoDocumento], dados);
 }
 

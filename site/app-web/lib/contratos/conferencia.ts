@@ -77,8 +77,8 @@ async function conferirCompraVenda(transacaoId: string): Promise<{ itens: ItemCo
   return { itens, erros };
 }
 
-// Locação sem administração.
-async function conferirLocacao(transacaoId: string): Promise<{ itens: ItemConferencia[]; erros: number }> {
+// Locação, com ou sem administração.
+async function conferirLocacao(transacaoId: string, comAdm: boolean): Promise<{ itens: ItemConferencia[]; erros: number }> {
   const pessoa = { select: { clientes: { select: { nome: true, cpf: true, cnpj: true, tipo_cliente: true, estado_civil: true, endereco: true, email: true } } }, orderBy: { ordem: "asc" as const } };
   const t = await prisma.transacoes.findUnique({
     where: { id: transacaoId },
@@ -90,6 +90,8 @@ async function conferirLocacao(transacaoId: string): Promise<{ itens: ItemConfer
       finalidade_locacao: true,
       garantia: true,
       valor_caucao: true,
+      data_assinatura: true,
+      adm_imoveis: { select: { uc_energisa: true, uc_caerd: true } },
       imoveis: { select: { endereco: true, inscricao: true, matricula: true, imoveis_proprietarios: pessoa } },
       transacoes_contrapartes: pessoa
     }
@@ -120,12 +122,19 @@ async function conferirLocacao(transacaoId: string): Promise<{ itens: ItemConfer
   else if (/cau[cç]/i.test(t.garantia!) && !Number(t.valor_caucao ?? 0)) aviso("A garantia é caução, mas o valor da caução está em branco.");
   if (vazio(t.forma_pagamento)) aviso("A forma de pagamento não foi informada.");
   if (vazio(t.finalidade_locacao)) aviso("A finalidade da locação (residencial ou comercial) não foi informada.");
-  aviso("Campo 13 do modelo tem texto fixo (descrição de um imóvel e condição de 12 meses): confira em “Editar texto”.");
-  aviso("Os medidores de energia e água saem em branco na locação sem administração: preencha em “Editar texto”.");
+  if (t.garantia && /fiador/i.test(t.garantia)) aviso("A garantia é fiador, e o modelo não tem os dados dele: inclua em “Editar texto” (e, no envio para assinatura, em “+ Pessoa”, como Fiador).");
+  if (comAdm) {
+    if (!t.data_assinatura) aviso("A transação está sem Data de assinatura (é o início da locação): Início e Término saem em branco, e a Clicksign não aceita o envio assim.");
+    if (!t.adm_imoveis) aviso("A transação não está vinculada a uma administração: os medidores de energia e água saem em branco.");
+    else if (vazio(t.adm_imoveis.uc_energisa)) aviso("A administração está sem o número da UC de energia.");
+  } else {
+    aviso("Campo 13 do modelo tem texto fixo (descrição de um imóvel e condição de 12 meses): confira em “Editar texto”.");
+    aviso("Os medidores de energia e água saem em branco na locação sem administração: preencha em “Editar texto”.");
+  }
 
   return { itens, erros: itens.filter((i) => i.nivel === "erro").length };
 }
 
 export async function conferirContrato(modelo: ModeloContrato, transacaoId: string) {
-  return modelo === "compra_venda" ? conferirCompraVenda(transacaoId) : conferirLocacao(transacaoId);
+  return modelo === "compra_venda" ? conferirCompraVenda(transacaoId) : conferirLocacao(transacaoId, modelo === "locacao_com_adm");
 }

@@ -50,7 +50,7 @@ export function AppShell({ children, acessos, ponto, precisaPin = false }: { chi
       <>
         {embutido && <AtividadeParaPai />}
         <RouteLoadingBar />
-        <main className="min-h-screen">{children}</main>
+        <main className={`min-h-screen${pathname === "/portal/login" ? " portal-campos" : ""}`}>{children}</main>
       </>
     );
   }
@@ -79,7 +79,7 @@ export function AppShell({ children, acessos, ponto, precisaPin = false }: { chi
         <RouteLoadingBar />
         <div className="flex flex-col md:flex-row min-h-screen">
           <PortalSidebar />
-          <main className="flex-1 min-w-0 flex flex-col">
+          <main className="portal-campos flex-1 min-w-0 flex flex-col">
             <div className="flex-1">{children}</div>
             <RodapePrivacidade />
           </main>

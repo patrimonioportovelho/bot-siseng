@@ -551,8 +551,8 @@ function Envio({
               {!s.fora && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <input className={CAMPO} placeholder="E-mail" value={s.email} onChange={(e) => trocar(i, { email: e.target.value })} />
-                  <input className={CAMPO} placeholder="WhatsApp com DDD" value={s.telefone} onChange={(e) => trocar(i, { telefone: e.target.value })} />
-                  <input className={CAMPO} placeholder="CPF" value={s.cpf} onChange={(e) => trocar(i, { cpf: e.target.value })} />
+                  <input className={CAMPO} placeholder="WhatsApp com DDD" inputMode="tel" value={s.telefone} onChange={(e) => trocar(i, { telefone: e.target.value })} />
+                  <input className={CAMPO} placeholder="CPF" inputMode="numeric" value={s.cpf} onChange={(e) => trocar(i, { cpf: e.target.value })} />
                   <select className={CAMPO} value={s.canal} onChange={(e) => trocar(i, { canal: e.target.value as "email" | "whatsapp" })}>
                     <option value="email">Recebe por e-mail</option>
                     <option value="whatsapp">Recebe por WhatsApp</option>

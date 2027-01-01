@@ -886,7 +886,7 @@ export function PortalAdministracaoForm({
                     <label className={LABEL}>{c.tipoCliente === "Pessoa Jurídica" ? "CNPJ *" : "CPF *"}</label>
                     <input
                       className={CAMPO}
-                      value={c.cpfCnpj}
+                      inputMode="numeric" value={c.cpfCnpj}
                       onChange={(e) => atualizarCliente(index, "cpfCnpj", e.target.value)}
                       onBlur={(e) => {
                         const erro = e.target.value ? validarCpfCnpj(e.target.value) : null;
@@ -901,7 +901,7 @@ export function PortalAdministracaoForm({
                     <label className={LABEL}>CEP</label>
                     <input
                       className={CAMPO}
-                      value={c.cep}
+                      inputMode="numeric" value={c.cep}
                       onChange={(e) => atualizarCliente(index, "cep", e.target.value)}
                       onBlur={() => buscarEnderecoClientePorCep(index)}
                     />
@@ -1075,7 +1075,7 @@ export function PortalAdministracaoForm({
                         <input
                           className={CAMPO}
                           placeholder="2.500,00"
-                          value={c.rendaBruta}
+                          inputMode="decimal" value={c.rendaBruta}
                           onChange={(e) => atualizarCliente(index, "rendaBruta", e.target.value)}
                         />
                       </div>
@@ -1087,7 +1087,7 @@ export function PortalAdministracaoForm({
                   </div>
                   <div>
                     <label className={LABEL}>Telefone *</label>
-                    <input className={CAMPO} value={c.telefone} onChange={(e) => atualizarCliente(index, "telefone", e.target.value)} />
+                    <input className={CAMPO} inputMode="tel" value={c.telefone} onChange={(e) => atualizarCliente(index, "telefone", e.target.value)} />
                   </div>
                 </div>
               )}
@@ -1236,7 +1236,7 @@ export function PortalAdministracaoForm({
             <input
               className={imovelId ? CAMPO_TRAVADO : CAMPO}
               readOnly={Boolean(imovelId)}
-              value={cep}
+              inputMode="numeric" value={cep}
               onChange={(e) => setCep(e.target.value)}
               onBlur={buscarEnderecoImovelPorCep}
               placeholder="00000-000"
@@ -1358,7 +1358,7 @@ export function PortalAdministracaoForm({
           </div>
           <div>
             <label className={LABEL}>Prazo do contrato (meses)</label>
-            <input className={CAMPO} value={prazoMeses} onChange={(e) => setPrazoMeses(e.target.value)} />
+            <input className={CAMPO} inputMode="numeric" value={prazoMeses} onChange={(e) => setPrazoMeses(e.target.value)} />
           </div>
         </div>
       </div>
@@ -1371,7 +1371,7 @@ export function PortalAdministracaoForm({
             <input
               className={CAMPO}
               placeholder="1.500,00"
-              value={valorTransacao}
+              inputMode="decimal" value={valorTransacao}
               onChange={(e) => setValorTransacao(e.target.value)}
             />
           </div>
@@ -1380,7 +1380,7 @@ export function PortalAdministracaoForm({
             <input
               className={CAMPO}
               placeholder="100"
-              value={porcHonorario}
+              inputMode="decimal" value={porcHonorario}
               onChange={(e) => setPorcHonorario(e.target.value)}
             />
           </div>
@@ -1389,7 +1389,7 @@ export function PortalAdministracaoForm({
             <input
               className={CAMPO}
               placeholder="10"
-              value={txAdministracao}
+              inputMode="decimal" value={txAdministracao}
               onChange={(e) => setTxAdministracao(e.target.value)}
             />
           </div>
@@ -1398,7 +1398,7 @@ export function PortalAdministracaoForm({
             <input
               className={CAMPO}
               placeholder="1.350,00"
-              value={valorCliente}
+              inputMode="decimal" value={valorCliente}
               onChange={(e) => setValorCliente(e.target.value)}
             />
           </div>
@@ -1407,13 +1407,13 @@ export function PortalAdministracaoForm({
             <input
               className={CAMPO}
               placeholder="150,00"
-              value={valorAdministracao}
+              inputMode="decimal" value={valorAdministracao}
               onChange={(e) => setValorAdministracao(e.target.value)}
             />
           </div>
           <div>
             <label className={LABEL}>IPTU (R$)</label>
-            <input className={CAMPO} placeholder="80,00" value={iptu} onChange={(e) => setIptu(e.target.value)} />
+            <input className={CAMPO} placeholder="80,00" inputMode="decimal" value={iptu} onChange={(e) => setIptu(e.target.value)} />
           </div>
         </div>
       </div>
@@ -1434,7 +1434,7 @@ export function PortalAdministracaoForm({
           </div>
           <div>
             <label className={LABEL}>Valor do condomínio (R$)</label>
-            <input className={CAMPO} placeholder="300,00" value={condominio} onChange={(e) => setCondominio(e.target.value)} />
+            <input className={CAMPO} placeholder="300,00" inputMode="decimal" value={condominio} onChange={(e) => setCondominio(e.target.value)} />
           </div>
           <div>
             <label className={LABEL}>Água</label>

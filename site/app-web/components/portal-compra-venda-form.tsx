@@ -444,7 +444,7 @@ function BlocoPessoas({
                     <label className={LABEL}>{p.tipoCliente === "Pessoa Jurídica" ? "CNPJ *" : "CPF *"}</label>
                     <input
                       className={CAMPO}
-                      value={p.cpfCnpj}
+                      inputMode="numeric" value={p.cpfCnpj}
                       onChange={(e) => atualizar(index, "cpfCnpj", e.target.value)}
                       onBlur={(e) => {
                         const erro = e.target.value ? validarCpfCnpj(e.target.value) : null;
@@ -459,7 +459,7 @@ function BlocoPessoas({
                     <label className={LABEL}>CEP</label>
                     <input
                       className={CAMPO}
-                      value={p.cep}
+                      inputMode="numeric" value={p.cep}
                       onChange={(e) => atualizar(index, "cep", e.target.value)}
                       onBlur={() => buscarEnderecoPorCep(index)}
                     />
@@ -625,7 +625,7 @@ function BlocoPessoas({
                         <input
                           className={CAMPO}
                           placeholder="2.500,00"
-                          value={p.rendaBruta}
+                          inputMode="decimal" value={p.rendaBruta}
                           onChange={(e) => atualizar(index, "rendaBruta", e.target.value)}
                         />
                       </div>
@@ -637,7 +637,7 @@ function BlocoPessoas({
                   </div>
                   <div>
                     <label className={LABEL}>Telefone *</label>
-                    <input className={CAMPO} value={p.telefone} onChange={(e) => atualizar(index, "telefone", e.target.value)} />
+                    <input className={CAMPO} inputMode="tel" value={p.telefone} onChange={(e) => atualizar(index, "telefone", e.target.value)} />
                   </div>
                 </div>
               )}
@@ -1442,7 +1442,7 @@ export function PortalCompraVendaForm({
                 <label className={LABEL}>CEP</label>
                 <input
                   className={CAMPO}
-                  value={cepNovo}
+                  inputMode="numeric" value={cepNovo}
                   onChange={(e) => setCepNovo(e.target.value)}
                   onBlur={buscarEnderecoImovelNovoPorCep}
                   placeholder="00000-000"
@@ -1603,7 +1603,7 @@ export function PortalCompraVendaForm({
                 <input
                   className={CAMPO}
                   placeholder="6"
-                  value={historicoPrazoMeses}
+                  inputMode="numeric" value={historicoPrazoMeses}
                   onChange={(e) => setHistoricoPrazoMeses(e.target.value)}
                 />
               </div>
@@ -1612,7 +1612,7 @@ export function PortalCompraVendaForm({
                 <input
                   className={CAMPO}
                   placeholder="300.000,00"
-                  value={historicoValor}
+                  inputMode="decimal" value={historicoValor}
                   onChange={(e) => setHistoricoValor(e.target.value)}
                 />
               </div>
@@ -1636,7 +1636,7 @@ export function PortalCompraVendaForm({
             <input
               className={CAMPO}
               placeholder="350.000,00"
-              value={valorTransacaoTexto}
+              inputMode="decimal" value={valorTransacaoTexto}
               onChange={(e) => setValorTransacaoTexto(e.target.value)}
             />
           </div>
@@ -1695,7 +1695,7 @@ export function PortalCompraVendaForm({
             <input
               className={CAMPO}
               placeholder="35.000,00"
-              value={novaCondicao.valor}
+              inputMode="decimal" value={novaCondicao.valor}
               onChange={(e) => setNovaCondicao((a) => ({ ...a, valor: e.target.value }))}
             />
           </div>
@@ -1719,7 +1719,7 @@ export function PortalCompraVendaForm({
             <input
               className={CAMPO}
               placeholder="6"
-              value={novaCondicao.parcelas}
+              inputMode="numeric" value={novaCondicao.parcelas}
               onChange={(e) => setNovaCondicao((a) => ({ ...a, parcelas: e.target.value }))}
             />
           </div>
@@ -1786,7 +1786,7 @@ export function PortalCompraVendaForm({
           </div>
           <div>
             <label className={LABEL}>Honorário total (%) *</label>
-            <input className={CAMPO} placeholder="6" value={porcHonorarioTexto} onChange={(e) => setPorcHonorarioTexto(e.target.value)} />
+            <input className={CAMPO} placeholder="6" inputMode="decimal" value={porcHonorarioTexto} onChange={(e) => setPorcHonorarioTexto(e.target.value)} />
             {(percentualParaDecimal(porcHonorarioTexto) ?? 0) > 1 && (
               <p className="text-[11px] text-red-600 mt-1">
                 Passa de 100% — esse campo é em porcentagem, não em reais (ex.: 83,77).
@@ -1818,7 +1818,7 @@ export function PortalCompraVendaForm({
           {temParceria && (
             <div>
               <label className={LABEL}>% da parceria (sobre o honorário total)</label>
-              <input className={CAMPO} placeholder="20" value={porcParceriaTexto} onChange={(e) => setPorcParceriaTexto(e.target.value)} />
+              <input className={CAMPO} placeholder="20" inputMode="decimal" value={porcParceriaTexto} onChange={(e) => setPorcParceriaTexto(e.target.value)} />
             </div>
           )}
         </div>
@@ -1852,7 +1852,7 @@ export function PortalCompraVendaForm({
                     <div className="flex items-center gap-1 shrink-0">
                       <input
                         className="text-xs border border-gray-300 rounded-lg px-2 py-1 w-16 text-right"
-                        value={c.porc_comissao}
+                        inputMode="decimal" value={c.porc_comissao}
                         onChange={(e) => definirPorcComissaoCondicao(i, e.target.value)}
                       />
                       <span className="text-gray-500">%</span>

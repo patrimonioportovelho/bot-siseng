@@ -498,7 +498,7 @@ export function PortalPropostaForm({
               <label className={LABEL}>{cliente.tipoCliente === "Pessoa Jurídica" ? "CNPJ" : "CPF"}</label>
               <input
                 className={CAMPO}
-                value={cliente.cpfCnpj}
+                inputMode="numeric" value={cliente.cpfCnpj}
                 onChange={(e) => atualizarCliente("cpfCnpj", e.target.value)}
                 onBlur={(e) => {
                   const erro = e.target.value ? validarCpfCnpj(e.target.value) : null;
@@ -517,7 +517,7 @@ export function PortalPropostaForm({
                   <label className={LABEL}>CEP</label>
                   <input
                     className={CAMPO}
-                    value={cliente.cep}
+                    inputMode="numeric" value={cliente.cep}
                     onChange={(e) => atualizarCliente("cep", e.target.value)}
                     onBlur={buscarEnderecoPorCep}
                   />
@@ -716,7 +716,7 @@ export function PortalPropostaForm({
             <label className={LABEL}>CEP</label>
             <input
               className={CAMPO}
-              value={cep}
+              inputMode="numeric" value={cep}
               onChange={(e) => setCep(e.target.value)}
               onBlur={buscarEnderecoImovelPorCep}
               placeholder="00000-000"
@@ -757,7 +757,7 @@ export function PortalPropostaForm({
             <input
               className={CAMPO}
               placeholder="350.000,00"
-              value={valorProposta}
+              inputMode="decimal" value={valorProposta}
               onChange={(e) => setValorProposta(e.target.value)}
             />
           </div>
@@ -831,7 +831,7 @@ export function PortalPropostaForm({
             <input
               className={CAMPO}
               placeholder="35.000,00"
-              value={novaCondicao.valor}
+              inputMode="decimal" value={novaCondicao.valor}
               onChange={(e) => setNovaCondicao((a) => ({ ...a, valor: e.target.value }))}
             />
           </div>
@@ -855,7 +855,7 @@ export function PortalPropostaForm({
             <input
               className={CAMPO}
               placeholder="6"
-              value={novaCondicao.parcelas}
+              inputMode="numeric" value={novaCondicao.parcelas}
               onChange={(e) => setNovaCondicao((a) => ({ ...a, parcelas: e.target.value }))}
             />
           </div>

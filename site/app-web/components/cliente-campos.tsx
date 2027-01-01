@@ -58,7 +58,7 @@ export function CamposCliente({
     }));
   }
 
-  const campo = (id: keyof ClienteAvaliacao, rotulo: string, opcoes: { tipo?: string; placeholder?: string; aoSair?: (v: string) => void } = {}) => (
+  const campo = (id: keyof ClienteAvaliacao, rotulo: string, opcoes: { tipo?: string; modo?: "numeric" | "decimal"; placeholder?: string; aoSair?: (v: string) => void } = {}) => (
     <div>
       <label className={LABEL} htmlFor={`cp-${id}`}>
         {rotulo}
@@ -66,6 +66,7 @@ export function CamposCliente({
       <input
         id={`cp-${id}`}
         type={opcoes.tipo ?? "text"}
+        inputMode={opcoes.modo}
         placeholder={opcoes.placeholder}
         className={CAMPO}
         value={String(cliente[id] ?? "")}
@@ -101,8 +102,8 @@ export function CamposCliente({
           {campo("nome", `${mostrarCpf ? "Nome completo" : "Razão social"}${lead ? " *" : ""}`)}
           {lead && campoTelefone()}
           {seletor("tipoCliente", "Tipo de cliente", TIPOS_CLIENTE.map((t) => ({ valor: t, texto: t })))}
-          {mostrarCpf && campo("cpf", "CPF", { placeholder: "000.000.000-00", aoSair: (v) => atualizar("cpf", formatCpf(v)) })}
-          {mostrarCnpj && campo("cnpj", "CNPJ", { placeholder: "00.000.000/0000-00", aoSair: (v) => atualizar("cnpj", formatCnpj(v)) })}
+          {mostrarCpf && campo("cpf", "CPF", { modo: "numeric", placeholder: "000.000.000-00", aoSair: (v) => atualizar("cpf", formatCpf(v)) })}
+          {mostrarCnpj && campo("cnpj", "CNPJ", { modo: "numeric", placeholder: "00.000.000/0000-00", aoSair: (v) => atualizar("cnpj", formatCnpj(v)) })}
           {mostrarCpf && (
             <>
               {campo("rg", "RG")}
@@ -130,7 +131,7 @@ export function CamposCliente({
         <div className={GRADE}>
           {!lead && campoTelefone()}
           {campo("email", "E-mail", { tipo: "email" })}
-          {campo("cep", "CEP", { placeholder: "00000-000", aoSair: () => void buscarEnderecoPorCep() })}
+          {campo("cep", "CEP", { modo: "numeric", placeholder: "00000-000", aoSair: () => void buscarEnderecoPorCep() })}
           {campo("rua", "Logradouro")}
           {campo("nPredial", "Número predial")}
           {campo("complemento", "Complemento")}
@@ -149,7 +150,7 @@ export function CamposCliente({
           {campo("profissao", "Profissão")}
           {seletor("catProfissao", "Categoria de profissão", CAT_PROFISSAO_OPCOES.map((t) => ({ valor: t, texto: t })))}
           {campo("tipoServidor", "Tipo de servidor")}
-          {campo("rendaBruta", "Renda bruta (R$)", { placeholder: "2.500,00" })}
+          {campo("rendaBruta", "Renda bruta (R$)", { modo: "decimal", placeholder: "2.500,00" })}
         </div>
       </section>
 
@@ -160,7 +161,7 @@ export function CamposCliente({
             const banco = listas.bancos.find((b) => b.id === v);
             setCliente((atual) => ({ ...atual, bancoId: v, codigoBanco: banco?.codigo ?? atual.codigoBanco }));
           })}
-          {campo("codigoBanco", "Código do banco")}
+          {campo("codigoBanco", "Código do banco", { modo: "numeric" })}
           {campo("agencia", "Agência")}
           {campo("conta", "Conta")}
           {seletor("tipoConta", "Tipo de conta", TIPOS_CONTA.map((t) => ({ valor: t, texto: t })))}

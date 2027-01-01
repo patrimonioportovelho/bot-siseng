@@ -534,7 +534,7 @@ export function PortalAvaliacaoCpfForm({
                     <input
                       className={CAMPO}
                       placeholder="000.000.000-00"
-                      value={cliente.cpf}
+                      inputMode="numeric" value={cliente.cpf}
                       onChange={(e) => atualizar("cpf", e.target.value)}
                       onBlur={(e) => {
                         const erro = e.target.value ? validarCpfCnpj(e.target.value) : null;
@@ -549,7 +549,7 @@ export function PortalAvaliacaoCpfForm({
                     <input
                       className={CAMPO}
                       placeholder="00.000.000/0000-00"
-                      value={cliente.cnpj}
+                      inputMode="numeric" value={cliente.cnpj}
                       onChange={(e) => atualizar("cnpj", e.target.value)}
                       onBlur={(e) => {
                         const erro = e.target.value ? validarCpfCnpj(e.target.value) : null;
@@ -635,7 +635,7 @@ export function PortalAvaliacaoCpfForm({
               <div className="grid md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3">
                 <div>
                   <label className={LABEL}>Telefone *</label>
-                  <input className={CAMPO} placeholder="(69) 99999-9999" value={cliente.telefone} onChange={(e) => atualizar("telefone", e.target.value)} />
+                  <input className={CAMPO} placeholder="(69) 99999-9999" inputMode="tel" value={cliente.telefone} onChange={(e) => atualizar("telefone", e.target.value)} />
                 </div>
                 <div>
                   <label className={LABEL}>E-mail{req}</label>
@@ -647,7 +647,7 @@ export function PortalAvaliacaoCpfForm({
                     (19/08/2026). */}
                 <div>
                   <label className={LABEL}>CEP{req}</label>
-                  <input className={CAMPO} value={cliente.cep} onChange={(e) => atualizar("cep", e.target.value)} onBlur={buscarEnderecoPorCep} />
+                  <input className={CAMPO} inputMode="numeric" value={cliente.cep} onChange={(e) => atualizar("cep", e.target.value)} onBlur={buscarEnderecoPorCep} />
                 </div>
                 <div>
                   <label className={LABEL}>Logradouro{req}</label>
@@ -723,7 +723,7 @@ export function PortalAvaliacaoCpfForm({
                 </div>
                 <div>
                   <label className={LABEL}>Renda bruta (R$)</label>
-                  <input className={CAMPO} placeholder="2.500,00" value={cliente.rendaBruta} onChange={(e) => atualizar("rendaBruta", e.target.value)} />
+                  <input className={CAMPO} placeholder="2.500,00" inputMode="decimal" value={cliente.rendaBruta} onChange={(e) => atualizar("rendaBruta", e.target.value)} />
                 </div>
               </div>
             </div>

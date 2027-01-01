@@ -14,6 +14,15 @@ body {
   color: #222222;
 }
 
+/* Portal do corretor no celular: com menos de 16px o iPhone amplia a tela sozinho ao tocar no campo */
+@media (max-width: 767px), (pointer: coarse) {
+  .portal-campos input:not([type="checkbox"]):not([type="radio"]),
+  .portal-campos select,
+  .portal-campos textarea {
+    font-size: 16px;
+  }
+}
+
 /* Avisos da equipe (estilo MSN) — components/avisos-equipe-toasts.tsx */
 @keyframes avisos-toast-entrada {
   from { opacity: 0; transform: translateY(18px) scale(0.98); }

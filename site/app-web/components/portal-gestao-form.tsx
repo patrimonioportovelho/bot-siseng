@@ -716,7 +716,7 @@ export function PortalGestaoForm({
                     <label className={LABEL}>{c.tipoCliente === "Pessoa Jurídica" ? "CNPJ *" : "CPF *"}</label>
                     <input
                       className={CAMPO}
-                      value={c.cpfCnpj}
+                      inputMode="numeric" value={c.cpfCnpj}
                       onChange={(e) => atualizarCliente(index, "cpfCnpj", e.target.value)}
                       onBlur={(e) => {
                         const erro = e.target.value ? validarCpfCnpj(e.target.value) : null;
@@ -900,7 +900,7 @@ export function PortalGestaoForm({
                         <input
                           className={CAMPO}
                           placeholder="2.500,00"
-                          value={c.rendaBruta}
+                          inputMode="decimal" value={c.rendaBruta}
                           onChange={(e) => atualizarCliente(index, "rendaBruta", e.target.value)}
                         />
                       </div>
@@ -916,7 +916,7 @@ export function PortalGestaoForm({
                 </div>
                   <div>
                     <label className={LABEL}>Telefone *</label>
-                    <input className={CAMPO} value={c.telefone} onChange={(e) => atualizarCliente(index, "telefone", e.target.value)} />
+                    <input className={CAMPO} inputMode="tel" value={c.telefone} onChange={(e) => atualizarCliente(index, "telefone", e.target.value)} />
                   </div>
                 </div>
               )}
@@ -1150,7 +1150,7 @@ export function PortalGestaoForm({
               className={imovelId ? CAMPO_TRAVADO : CAMPO}
               readOnly={Boolean(imovelId)}
               placeholder="350.000,00"
-              value={valorVenda}
+              inputMode="decimal" value={valorVenda}
               onChange={(e) => setValorVenda(e.target.value)}
             />
           </div>
@@ -1197,7 +1197,7 @@ export function PortalGestaoForm({
             <div className="grid md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3">
               <div>
                 <label className={LABEL}>Comissão / honorários (%) *</label>
-                <input className={CAMPO} placeholder="6" value={porcHonorario} onChange={(e) => setPorcHonorario(e.target.value)} />
+                <input className={CAMPO} placeholder="6" inputMode="decimal" value={porcHonorario} onChange={(e) => setPorcHonorario(e.target.value)} />
               </div>
               <div>
                 <label className={LABEL}>Data da ficha</label>
@@ -1215,7 +1215,7 @@ export function PortalGestaoForm({
             <input
               className={CAMPO}
               placeholder="90"
-              value={prazoDias}
+              inputMode="numeric" value={prazoDias}
               onChange={(e) => setPrazoDias(e.target.value)}
             />
           </div>
@@ -1224,7 +1224,7 @@ export function PortalGestaoForm({
             <input
               className={CAMPO}
               placeholder="6"
-              value={porcHonorario}
+              inputMode="decimal" value={porcHonorario}
               onChange={(e) => setPorcHonorario(e.target.value)}
             />
           </div>

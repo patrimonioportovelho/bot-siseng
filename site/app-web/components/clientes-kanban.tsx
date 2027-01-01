@@ -51,6 +51,8 @@ export function ClientesKanban({
   // etiquetas escolhidas no filtro: o cliente precisa ter todas
   const [filtroEtiquetas, setFiltroEtiquetas] = useState<EtiquetaId[]>([]);
   const [limites, setLimites] = useState<Partial<Record<EtapaFunilId, number>>>({});
+  // portal no celular: uma etapa por vez, escolhida nos botões (no computador as colunas aparecem lado a lado)
+  const [etapaNoCelular, setEtapaNoCelular] = useState<EtapaFunilId>(ETAPAS_FUNIL[0].id);
 
   // Atualização automática: traz clientes novos e as mudanças de etapa que vierem de outras telas.
   useEffect(() => {
@@ -182,6 +184,26 @@ export function ClientesKanban({
         </div>
       )}
 
+      {modoCorretor && (
+        <div className="md:hidden grid grid-cols-2 gap-1.5">
+          {ETAPAS_FUNIL.map((e) => {
+            const ligada = etapaNoCelular === e.id;
+            return (
+              <button
+                key={e.id}
+                type="button"
+                aria-pressed={ligada}
+                onClick={() => setEtapaNoCelular(e.id)}
+                className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-xs font-semibold text-left ${ligada ? "bg-primary text-white border-primary" : "bg-white text-gray-700 border-gray-300"}`}
+              >
+                <span className="truncate">{e.label}</span>
+                <span className="text-[11px] opacity-70 shrink-0">{filtrados.filter((c) => c.coluna === e.id).length}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       <DockArraste
         ativo={!modoCorretor && arrastandoId !== null}
         colunas={ETAPAS_FUNIL.map((c) => ({ id: c.id, label: c.label, cor: c.cor }))}
@@ -205,7 +227,7 @@ export function ClientesKanban({
               }}
               onDragLeave={() => setColunaAlvo((a) => (a === coluna.id ? null : a))}
               onDrop={() => aoSoltar(coluna.id)}
-              className={`md:w-72 md:shrink-0 rounded-xl border p-2 flex flex-col gap-2 transition-colors ${emDestaque ? "bg-primary/5 border-primary/40" : "bg-gray-50 border-gray-200"}`}
+              className={`md:w-72 md:shrink-0 rounded-xl border p-2 ${modoCorretor && etapaNoCelular !== coluna.id ? "hidden md:flex" : "flex"} flex-col gap-2 transition-colors ${emDestaque ? "bg-primary/5 border-primary/40" : "bg-gray-50 border-gray-200"}`}
             >
               <div className={`rounded-lg border px-2 py-1.5 ${coluna.cor}`}>
                 <div className="flex items-center justify-between gap-2">

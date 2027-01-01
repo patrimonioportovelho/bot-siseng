@@ -122,7 +122,7 @@ function linhaDepois(t: string, rotulo: string) {
 }
 
 export function lerAnuncio(p: PaginaDeAnuncio): DadosDoAnuncio {
-  const t = (p.texto ?? "").replace(/\r/g, "").replace(/ /g, " ");
+  const t = (p.texto ?? "").replace(/\r/g, "").replace(/\u00a0/g, " ");
   const tudo = `${p.titulo ?? ""}\n${p.descricao ?? ""}\n${t}`;
   const ld = doLd(p.ld ?? []);
 

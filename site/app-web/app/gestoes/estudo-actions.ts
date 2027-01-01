@@ -5,6 +5,8 @@ import { prisma } from "@/lib/prisma";
 import { requireAdminSession, requireEdicao } from "@/lib/auth";
 import { requirePortalSession } from "@/lib/portal-auth";
 import { ruaEBairro } from "@/lib/acm/endereco";
+import { localizarAmostra } from "@/lib/acm/localizar";
+import { cidadeDoIbge } from "@/lib/imoveis/ibge";
 import { amostraParaTela, type AmostraTela } from "@/lib/acm/dados";
 import { enderecosDasFotos, guardarFoto, guardarFotoDoLink, lerLink } from "@/lib/acm/servidor";
 import { TIPOS_AMOSTRA, numeroDigitado } from "@/lib/acm/opcoes";
@@ -98,9 +100,27 @@ export async function salvarImovelDoEstudoAction(area: Area, gestaoId: string, f
   });
 }
 
+// O ponto no mapa é um extra: sem ele a amostra é salva do mesmo jeito. Imóvel do sistema usa o ponto do cadastro.
+async function pontoNoMapa(imovelOrigem: string | null, endereco: string, etiqueta: { imovel_id: string } | null) {
+  const semPonto = { latitude: null, longitude: null, localizacao_origem: null };
+  try {
+    if (imovelOrigem) {
+      const im = await prisma.imoveis.findUnique({ where: { id: imovelOrigem }, select: { latitude: true, longitude: true } });
+      return im?.latitude != null && im.longitude != null ? { latitude: im.latitude, longitude: im.longitude, localizacao_origem: "cadastro" } : semPonto;
+    }
+    const alvo = etiqueta
+      ? await prisma.imoveis.findUnique({ where: { id: etiqueta.imovel_id }, select: { endereco: true, cidades: { select: { nome: true } }, lojas: { select: { nome: true } } } })
+      : null;
+    return (await localizarAmostra(endereco, alvo ? cidadeDoIbge(alvo.cidades?.nome, alvo.lojas?.nome, alvo.endereco) : null)) ?? semPonto;
+  } catch (e) {
+    console.error("ponto da amostra:", e instanceof Error ? e.message : e);
+    return {};
+  }
+}
+
 // Cria ou corrige uma amostra do banco e, vindo de uma etiqueta, já a inclui no estudo.
 export async function salvarAmostraAction(area: Area, gestaoId: string | null, f: FormData) {
-  return rodar(area, gestaoId, async (a) => {
+  return rodar(area, gestaoId, async (a, g) => {
     const id = txt(f, "id");
     const endereco = txt(f, "endereco");
     const valor = dec(f, "valor");
@@ -110,7 +130,7 @@ export async function salvarAmostraAction(area: Area, gestaoId: string | null, f
     if (!valor) return { ok: false, erro: "Informe o valor." };
     if (!area_total && !area_construida) return { ok: false, erro: "Informe a área construída ou a área total." };
 
-    const atual = id ? await prisma.acm_amostras.findUnique({ where: { id }, select: { criado_por: true, foto_caminho: true } }) : null;
+    const atual = id ? await prisma.acm_amostras.findUnique({ where: { id }, select: { criado_por: true, foto_caminho: true, imovel_id: true } }) : null;
     if (id && (!atual || (!a.admin && atual.criado_por !== a.parceiroId))) return { ok: false, erro: "Só quem cadastrou a amostra (ou o administrativo) pode alterá-la." };
 
     const link = txt(f, "url", 1000);
@@ -119,7 +139,9 @@ export async function salvarAmostraAction(area: Area, gestaoId: string | null, f
     const tipo = txt(f, "tipo_imovel");
     const data = /^\d{4}-\d{2}-\d{2}$/.test(String(f.get("anunciado_em") ?? "")) ? new Date(`${f.get("anunciado_em")}T12:00:00Z`) : null;
     const origem = txt(f, "imovel_id");
+    const doSistema = atual ? atual.imovel_id : origem && /^[0-9a-f-]{36}$/i.test(origem) ? origem : null;
     const dados = {
+      ...(await pontoNoMapa(doSistema, endereco, g)),
       tipo_imovel: tipo && TIPOS_AMOSTRA.includes(tipo) ? tipo : null,
       titulo: txt(f, "titulo", 200),
       anunciado_por: txt(f, "anunciado_por", 120),
@@ -143,7 +165,7 @@ export async function salvarAmostraAction(area: Area, gestaoId: string | null, f
     };
     const salva = id
       ? await prisma.acm_amostras.update({ where: { id }, data: dados, select: { id: true } })
-      : await prisma.acm_amostras.create({ data: { ...dados, imovel_id: origem && /^[0-9a-f-]{36}$/i.test(origem) ? origem : null, criado_por: a.parceiroId }, select: { id: true } });
+      : await prisma.acm_amostras.create({ data: { ...dados, imovel_id: doSistema, criado_por: a.parceiroId }, select: { id: true } });
     if (gestaoId) await incluir(gestaoId, a, salva.id);
     return { ok: true };
   });
@@ -232,7 +254,9 @@ const km = (a: { latitude: number; longitude: number }, b: { latitude: number; l
 // Amostras já cadastradas (de qualquer estudo) que ainda não estão neste.
 export async function buscarBancoAction(area: Area, gestaoId: string, busca: string): Promise<R<{ amostras: AmostraTela[] }>> {
   const a = await quem(area);
-  if (!(await daEtiqueta(a, gestaoId))) return { ok: false, erro: "Este imóvel não é do seu cadastro." };
+  const g = await daEtiqueta(a, gestaoId);
+  if (!g) return { ok: false, erro: "Este imóvel não é do seu cadastro." };
+  const alvo = await prisma.imoveis.findUnique({ where: { id: g.imovel_id }, select: { latitude: true, longitude: true } });
   const q = busca.trim().slice(0, 80);
   const lista = await prisma.acm_amostras.findMany({
     where: {
@@ -240,10 +264,16 @@ export async function buscarBancoAction(area: Area, gestaoId: string, busca: str
       ...(q ? { OR: [{ endereco: { contains: q, mode: "insensitive" } }, { titulo: { contains: q, mode: "insensitive" } }, { tipo_imovel: { contains: q, mode: "insensitive" } }] } : {})
     },
     orderBy: { created_at: "desc" },
-    take: 30
+    take: 300
   });
-  const fotos = await enderecosDasFotos(lista.map((x) => x.foto_caminho));
-  return { ok: true, amostras: lista.map((x) => amostraParaTela(x, fotos, a.parceiroId, a.admin)) };
+  // as mais perto do imóvel avaliado primeiro; sem ponto no mapa ficam no fim, das mais novas para as mais antigas
+  const tem = alvo?.latitude != null && alvo.longitude != null;
+  const perto = lista
+    .map((x) => ({ x, km: tem && x.latitude != null && x.longitude != null ? km(alvo as { latitude: number; longitude: number }, x as { latitude: number; longitude: number }) : null }))
+    .sort((p, q) => (p.km ?? 9999) - (q.km ?? 9999))
+    .slice(0, 30);
+  const fotos = await enderecosDasFotos(perto.map((p) => p.x.foto_caminho));
+  return { ok: true, amostras: perto.map((p) => ({ ...amostraParaTela(p.x, fotos, a.parceiroId, a.admin), km: p.km })) };
 }
 
 // Há cadastros de administração com o aluguel no campo do valor de venda (até R$ 12 mil); abaixo disto não é venda.

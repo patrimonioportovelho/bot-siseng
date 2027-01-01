@@ -28,6 +28,7 @@ export type AmostraTela = {
   foto_caminho: string | null;
   fotoUrl: string | null;
   podeEditar: boolean;
+  km?: number | null; // distância do imóvel avaliado, na busca do banco
 };
 
 export type EstudoTela = {

@@ -414,7 +414,7 @@ function DoBanco({ area, gestaoId, incluir, apagar }: { area: Area; gestaoId: st
           <Foto url={a.fotoUrl} />
           <div className="min-w-0 flex-1 text-xs">
             <div className="font-semibold text-gray-800 break-words">{a.endereco}</div>
-            <div className="text-gray-500">{resumo(a)}</div>
+            <div className="text-gray-500">{[a.km != null ? `a ${a.km.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} km` : null, resumo(a)].filter(Boolean).join(" · ")}</div>
             <div>{formatMoeda(a.valor)}</div>
           </div>
           <button type="button" onClick={async () => (await incluir(a.id)) && sair(a.id)} className={BTN_NEUTRO}>

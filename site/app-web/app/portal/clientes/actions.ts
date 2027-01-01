@@ -5,15 +5,16 @@ import { prisma } from "@/lib/prisma";
 import { requirePortalSession } from "@/lib/portal-auth";
 import { logAlteracaoPortal } from "@/lib/auth";
 import { registrarEJogarErro } from "@/lib/erros";
-import { buscarClienteDuplicado, mensagemClienteDuplicado } from "@/lib/clientes/duplicidade";
+import { buscarClienteDuplicado, buscarClientePorTelefone, chaveTelefone, mensagemClienteDuplicado } from "@/lib/clientes/duplicidade";
+import { gerarProximoIdCliente } from "@/lib/clientes/id-legado";
 import { validarCpfCnpj } from "@/lib/clientes/validacao";
 import { dadosDoClienteFormulario } from "@/lib/clientes/dados-formulario";
-import type { ClienteAvaliacao } from "@/lib/financiamento/avaliacao-credito";
+import { camposFaltandoCredito, clienteVazio, type ClienteAvaliacao } from "@/lib/financiamento/avaliacao-credito";
 import type { ContatoCliente } from "@/app/clientes/funil-actions";
 
-// Ações do corretor na etiqueta dos clientes dele (portal). O corretor só mexe nos clientes que estão no
-// nome dele, e só faz duas coisas: acompanhar (contatos, WhatsApp, notas) e complementar os dados.
-// Qualquer uma das duas é o "primeiro movimento" que tira o cliente do estado "novo para você".
+// Ações do corretor nos clientes dele (portal): cadastrar um cliente novo e, na etiqueta, acompanhar
+// (contatos, WhatsApp, notas) e complementar os dados. O corretor só mexe nos clientes que estão no nome
+// dele; o primeiro contato ou complemento tira o cliente do estado "novo para você".
 
 async function clienteDoCorretor(clienteId: string, parceiroId: string) {
   const c = await prisma.clientes.findUnique({ where: { id: clienteId }, select: { id: true, nome: true, parceiro_id: true, cpf: true, cnpj: true } });
@@ -62,6 +63,62 @@ export async function listasFormularioClienteAction(): Promise<{
     estados: estados.map((e) => ({ id: e.id, nome: e.nome })),
     cidades: cidades.map((c) => ({ id: c.id, nome: c.nome, estado_id: c.estado_id }))
   };
+}
+
+// Cadastro pelo "Meus clientes": pode ser um lead frio, então só nome e telefone são obrigatórios; o
+// resto se completa depois na etiqueta. Não repete quem já está na base (telefone, CPF/CNPJ ou nome
+// com sobrenome; só o primeiro nome não basta para barrar).
+export async function cadastrarClientePortalAction(
+  dadosDigitados: ClienteAvaliacao
+): Promise<{ ok: true; id: string } | { ok: false; erro: string; clienteId?: string }> {
+  const sessao = await requirePortalSession();
+  const c: ClienteAvaliacao = { ...clienteVazio(), ...dadosDigitados };
+  const nome = c.nome.trim().replace(/\s+/g, " ");
+  if (!nome) return { ok: false, erro: "Informe o nome do cliente." };
+  if (!chaveTelefone(c.telefone)) return { ok: false, erro: "Informe o telefone com DDD." };
+
+  const documento = (c.tipoCliente === "Pessoa Jurídica" ? c.cnpj : c.cpf).trim();
+  if (documento) {
+    const erroDocumento = validarCpfCnpj(documento);
+    if (erroDocumento) return { ok: false, erro: erroDocumento };
+  }
+
+  try {
+    const porNomeOuDocumento = await buscarClienteDuplicado({ nome: nome.includes(" ") ? nome : "", cpfCnpj: documento });
+    const porTelefone = porNomeOuDocumento ? null : await buscarClientePorTelefone(c.telefone);
+    const duplicado = porNomeOuDocumento ?? porTelefone;
+    if (duplicado) {
+      if (duplicado.parceiroId === sessao.parceiroId) {
+        return { ok: false, erro: `Você já tem esse cliente cadastrado: "${duplicado.nome}".`, clienteId: duplicado.id };
+      }
+      if (porNomeOuDocumento) return { ok: false, erro: mensagemClienteDuplicado(duplicado) };
+      const dono = duplicado.parceiroNome ? `no nome de ${duplicado.parceiroNome}` : "sem corretor";
+      return { ok: false, erro: `Esse telefone já está em um cadastro da base (${dono}). Peça ao administrativo para transferir o cliente, se for o caso.` };
+    }
+
+    const dados = await dadosDoClienteFormulario({ ...c, nome });
+    const criado = await prisma.clientes.create({
+      data: {
+        ...dados,
+        id_legado: await gerarProximoIdCliente(),
+        parceiro_id: sessao.parceiroId,
+        status_cadastro: camposFaltandoCredito({ ...c, nome }).length === 0 ? "Completo" : "Rascunho"
+      }
+    });
+    await logAlteracaoPortal({
+      parceiroId: sessao.parceiroId,
+      entidadeTipo: "clientes",
+      entidadeId: criado.id,
+      acao: "cadastrar_cliente_portal",
+      dadosDepois: { cliente: criado.nome }
+    }).catch(() => undefined);
+    revalidatePath("/portal/clientes");
+    revalidatePath("/clientes/funil");
+    return { ok: true, id: criado.id };
+  } catch (erro) {
+    await registrarEJogarErro({ entidadeTipo: "clientes", acao: "cadastrar_via_portal", erro }).catch(() => undefined);
+    return { ok: false, erro: "Não foi possível cadastrar agora. Tente de novo." };
+  }
 }
 
 // Complementar os dados do cliente (o lead que vai virar contrato precisa do cadastro completo).

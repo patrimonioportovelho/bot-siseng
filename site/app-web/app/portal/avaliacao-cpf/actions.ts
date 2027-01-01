@@ -588,6 +588,10 @@ export async function criarAvaliacaoCpfAction(
         if (!existente) {
           return { ok: false, erro: "Cliente selecionado não foi encontrado — atualize a página e tente de novo." };
         }
+        // lead cadastrado só com nome e telefone: sem documento não há o que consultar
+        if (!existente.cpf && !existente.cnpj) {
+          return { ok: false, erro: "Esse cliente ainda não tem CPF no cadastro. Complete em Meus Clientes (ou peça ao administrativo) e envie de novo." };
+        }
         clienteId = existente.id;
         clienteNome = existente.nome;
         clienteTelefone = existente.telefone;

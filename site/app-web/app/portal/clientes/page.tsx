@@ -31,7 +31,12 @@ export default async function PortalClientesPage() {
           ← Voltar
         </Link>
 
-        <div className="text-lg font-bold text-gray-900 mb-1">Meus Clientes</div>
+        <div className="flex items-center justify-between gap-3 flex-wrap mb-1">
+          <div className="text-lg font-bold text-gray-900">Meus Clientes</div>
+          <Link href="/portal/clientes/novo" className="text-xs bg-primary text-white rounded-lg px-4 py-2 font-semibold hover:opacity-90">
+            + Cadastrar cliente
+          </Link>
+        </div>
         <p className="text-xs text-gray-500 mb-4">
           Seus clientes por etapa. Cada um cai na etapa certa sozinho: lead recém-cadastrado, proprietário, inquilino, comprador, em atendimento, proposta criada
           ou negócio fechado. Clique no cliente para abrir a etiqueta: mensagens de WhatsApp, vínculos, contatos e notas, e para complementar os dados.

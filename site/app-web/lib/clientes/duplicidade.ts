@@ -86,6 +86,28 @@ export async function buscarClienteDuplicado(params: {
   return null;
 }
 
+// DDD + 8 últimos dígitos: ignora o 55 do país e o 9 que cadastros antigos não têm.
+// null = não é um telefone com DDD.
+export function chaveTelefone(valor: string | null | undefined): string | null {
+  let d = (valor ?? "").replace(/\D/g, "");
+  if (d.length > 11 && d.startsWith("55")) d = d.slice(2);
+  return d.length === 10 || d.length === 11 ? d.slice(0, 2) + d.slice(-8) : null;
+}
+
+// Mesmo telefone em qualquer corretor: pega o lead cadastrado só com o primeiro nome, que a
+// comparação por nome/CPF não alcança.
+export async function buscarClientePorTelefone(telefone: string): Promise<ClienteDuplicado | null> {
+  const chave = chaveTelefone(telefone);
+  if (!chave) return null;
+  const candidatos = await prisma.clientes.findMany({
+    where: { telefone: { not: null } },
+    select: { id: true, nome: true, telefone: true, parceiro_id: true, parceiros: { select: { nome: true } } },
+    orderBy: { created_at: "asc" }
+  });
+  const achado = candidatos.find((c) => chaveTelefone(c.telefone) === chave);
+  return achado ? { id: achado.id, nome: achado.nome, parceiroId: achado.parceiro_id ?? null, parceiroNome: achado.parceiros?.nome ?? null } : null;
+}
+
 // Mensagem padrão de bloqueio, reaproveitada nos formulários do portal.
 // `parceiroIdAtual`: se informado e o duplicado já for do próprio corretor, a
 // mensagem muda — não faz sentido mandar "avise o administrativo" pra um

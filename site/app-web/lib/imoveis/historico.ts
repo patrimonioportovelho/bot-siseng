@@ -36,6 +36,12 @@ const CAMPOS_IMOVEL: [string, string, Tipo][] = [
   ["anuncio_url", "Link do anúncio", "troca"],
   ["pasta_url", "Pasta", "troca"],
   ["descricao", "Descrição", "texto"],
+  ["area_total", "Área total (m²)", "texto"],
+  ["area_construida", "Área construída (m²)", "texto"],
+  ["dormitorios", "Dormitórios", "texto"],
+  ["suites", "Suítes", "texto"],
+  ["banheiros", "Banheiros", "texto"],
+  ["vagas", "Vagas", "texto"],
   ["excluido", "Cadastro apagado", "simnao"]
 ];
 const CAMPOS_MANUTENCAO: [string, string, Tipo][] = [

@@ -67,21 +67,33 @@ async function incluir(gestaoId: string, a: Ator, amostraId: string) {
 }
 
 export async function salvarImovelDoEstudoAction(area: Area, gestaoId: string, f: FormData) {
-  return rodar(area, gestaoId, async (_a, g) => {
+  return rodar(area, gestaoId, async (a, g) => {
     const foto = await arquivoDe(f);
-    await prisma.imoveis.update({
+    const novo = {
+      area_total: dec(f, "area_total"),
+      area_construida: dec(f, "area_construida"),
+      dormitorios: int(f, "dormitorios"),
+      suites: int(f, "suites"),
+      banheiros: int(f, "banheiros"),
+      vagas: int(f, "vagas")
+    };
+    const antes = await prisma.imoveis.findUniqueOrThrow({
       where: { id: g!.imovel_id },
-      data: {
-        area_total: dec(f, "area_total"),
-        area_construida: dec(f, "area_construida"),
-        dormitorios: int(f, "dormitorios"),
-        suites: int(f, "suites"),
-        banheiros: int(f, "banheiros"),
-        vagas: int(f, "vagas"),
-        ...(foto ? { foto_caminho: foto } : {}),
-        updated_at: new Date()
-      }
+      select: { area_total: true, area_construida: true, dormitorios: true, suites: true, banheiros: true, vagas: true }
     });
+    await prisma.imoveis.update({ where: { id: g!.imovel_id }, data: { ...novo, ...(foto ? { foto_caminho: foto } : {}), updated_at: new Date() } });
+    const mudou = (Object.keys(novo) as (keyof typeof novo)[]).filter((k) => (antes[k] === null ? null : Number(antes[k])) !== novo[k]);
+    if (mudou.length)
+      await prisma.logs_alteracao.create({
+        data: {
+          parceiro_id: a.parceiroId,
+          entidade_tipo: "imoveis",
+          entidade_id: g!.imovel_id,
+          acao: "editar",
+          dados_antes: Object.fromEntries(mudou.map((k) => [k, antes[k] === null ? null : Number(antes[k])])),
+          dados_depois: Object.fromEntries(mudou.map((k) => [k, novo[k]]))
+        }
+      });
     return { ok: true };
   });
 }
@@ -234,6 +246,9 @@ export async function buscarBancoAction(area: Area, gestaoId: string, busca: str
   return { ok: true, amostras: lista.map((x) => amostraParaTela(x, fotos, a.parceiroId, a.admin)) };
 }
 
+// Há cadastros de administração com o aluguel no campo do valor de venda (até R$ 12 mil); abaixo disto não é venda.
+const MENOR_PRECO_DE_VENDA = 20_000;
+
 // Imóveis nossos mais próximos do avaliado. Endereço sem o número (é imóvel de outro cliente). O valor de venda
 // fechada só aparece para o administrativo.
 export async function buscarDoSistemaAction(area: Area, gestaoId: string): Promise<R<{ itens: DoSistema[] }>> {
@@ -244,7 +259,7 @@ export async function buscarDoSistemaAction(area: Area, gestaoId: string): Promi
   const campos = { id: true, tipo_imovel: true, endereco: true, rua: true, n_predial: true, bairro: true, latitude: true, longitude: true, area_total: true, area_construida: true, dormitorios: true, banheiros: true, vagas: true, cidades: { select: { nome: true } } } as const;
 
   const [anunciados, vendas] = await Promise.all([
-    prisma.imoveis.findMany({ where: { excluido: false, id: { not: g.imovel_id }, valor_venda: { gt: 0 } }, select: { ...campos, valor_venda: true } }),
+    prisma.imoveis.findMany({ where: { excluido: false, id: { not: g.imovel_id }, valor_venda: { gte: MENOR_PRECO_DE_VENDA } }, select: { ...campos, valor_venda: true } }),
     a.admin
       ? prisma.transacoes.findMany({ where: { excluido: false, tipo: "Compra e Venda", status: "Transação Finalizada", valor_transacao: { gt: 0 }, imovel_id: { not: g.imovel_id } }, select: { valor_transacao: true, imoveis: { select: campos } } })
       : Promise.resolve([])

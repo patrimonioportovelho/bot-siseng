@@ -95,6 +95,7 @@ const ACOES: Record<string, string> = {
   gerar_compra_venda: "Cadastrou a venda",
   gerar_locacao: "Cadastrou a locação",
   estudo_mercado: "Gerou o estudo de mercado",
+  preencheu_pela_planilha_do_ilist: "Preencheu área e cômodos pela planilha do iList",
   gerar_proposta_compra_venda: "Fez a proposta",
   editar_proposta_compra_venda: "Alterou a proposta"
 };

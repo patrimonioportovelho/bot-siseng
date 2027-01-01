@@ -614,6 +614,12 @@ model imoveis {
   // verdade — o imóvel costuma ter histórico real vinculado (administrações,
   // transações, avaliações). Fica fora das listas e buscas por padrão.
   excluido              Boolean                 @default(false)
+  // "externo" = imóvel de fora, criado a partir de uma proposta (sem proprietário nem captador até alguém reivindicar)
+  origem                String?
+  // ponto no mapa; localizacao_origem: "prefeitura" (lote pela inscrição) ou "manual" (marcado na tela)
+  latitude              Float?
+  longitude             Float?
+  localizacao_origem    String?
   created_at            DateTime                @default(now()) @db.Timestamptz(6)
   updated_at            DateTime                @default(now()) @db.Timestamptz(6)
   adm_imoveis           adm_imoveis[]
@@ -633,6 +639,7 @@ model imoveis {
   // novo (ver marketing_ordens.imovel_id e solicitacoes_agenda.imovel_id).
   marketing_ordens      marketing_ordens[]
   solicitacoes_agenda   solicitacoes_agenda[]
+  propostas             propostas[]
 
   @@index([endereco], map: "idx_imoveis_endereco")
   @@index([parceiro_id], map: "idx_imoveis_parceiro")
@@ -1055,11 +1062,15 @@ model propostas {
   condicoes_json    Json?
   data_fechamento   DateTime  @default(dbgenerated("CURRENT_DATE")) @db.Date
   created_at        DateTime  @default(now()) @db.Timestamptz(6)
+  // imóvel do cadastro a que a proposta se refere (escolhido no SisEng ou criado como "externo")
+  imovel_id         String?   @db.Uuid
+  imoveis           imoveis?  @relation(fields: [imovel_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
   parceiros         parceiros @relation(fields: [parceiro_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   clientes          clientes  @relation(fields: [cliente_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@index([parceiro_id], map: "idx_propostas_parceiro")
   @@index([cliente_id], map: "idx_propostas_cliente")
+  @@index([imovel_id], map: "idx_propostas_imovel")
 }
 
 /// Notícias e editais gerenciados em Configurações. Aparecem na página

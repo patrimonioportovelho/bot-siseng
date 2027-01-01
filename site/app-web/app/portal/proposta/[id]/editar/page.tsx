@@ -5,6 +5,7 @@ import { requirePortalSession } from "@/lib/portal-auth";
 import { PortalHeader } from "@/components/portal-header";
 import { PortalPropostaForm } from "@/components/portal-proposta-form";
 import { formatCpf, formatCnpj, formatValorEditavel } from "@/lib/format";
+import { listarImoveisParaProposta } from "@/lib/imoveis/da-proposta";
 
 export const dynamic = "force-dynamic";
 
@@ -41,7 +42,7 @@ export default async function PortalPropostaEditarPage({ params }: { params: Pro
   const { id } = await params;
   const session = await requirePortalSession();
 
-  const [corretor, proposta, clientesDoCorretor, bancos, estados, cidades] = await Promise.all([
+  const [corretor, proposta, clientesDoCorretor, bancos, estados, cidades, imoveis] = await Promise.all([
     prisma.parceiros.findUnique({
       where: { id: session.parceiroId },
       select: { id: true, nome: true, creci: true, cpf: true }
@@ -54,7 +55,8 @@ export default async function PortalPropostaEditarPage({ params }: { params: Pro
     }),
     prisma.bancos.findMany({ orderBy: { nome: "asc" } }),
     prisma.estados.findMany({ orderBy: { nome: "asc" } }),
-    prisma.cidades.findMany({ orderBy: { nome: "asc" } })
+    prisma.cidades.findMany({ orderBy: { nome: "asc" } }),
+    listarImoveisParaProposta(session.parceiroId)
   ]);
 
   if (!proposta || proposta.parceiro_id !== session.parceiroId) {
@@ -73,6 +75,9 @@ export default async function PortalPropostaEditarPage({ params }: { params: Pro
   }
 
   const cliente = proposta.clientes;
+  const ligado = imoveis.find((i) => i.id === proposta.imovel_id) ?? null;
+  // externo ainda sem corretor continua editável como "de fora"; os demais aparecem como escolhidos no SisEng
+  const deFora = !ligado || (ligado.externo && !ligado.corretor);
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -98,6 +103,7 @@ export default async function PortalPropostaEditarPage({ params }: { params: Pro
           bancos={bancos.map((b) => ({ id: b.id, nome: b.nome, codigo: b.codigo }))}
           estados={estados.map((e) => ({ id: e.id, nome: e.nome }))}
           cidades={cidades.map((c) => ({ id: c.id, nome: c.nome, estado_id: c.estado_id }))}
+          imoveis={imoveis}
           propostaId={proposta.id}
           valoresIniciais={{
             clienteId: cliente.id,
@@ -113,7 +119,11 @@ export default async function PortalPropostaEditarPage({ params }: { params: Pro
             valorProposta: formatValorEditavel(proposta.valor_proposta),
             condicoes: parseCondicoesJson(proposta.condicoes_json),
             formaPagamento: proposta.forma_pagamento ?? "",
-            dataFechamento: proposta.data_fechamento.toISOString().slice(0, 10)
+            dataFechamento: proposta.data_fechamento.toISOString().slice(0, 10),
+            modoImovel: deFora ? "fora" : "siseng",
+            imovelId: deFora ? "" : ligado.id,
+            tipoImovel: deFora ? (ligado?.tipo ?? "") : "",
+            inscricao: deFora ? (ligado?.inscricao ?? "") : ""
           }}
         />
       </div>

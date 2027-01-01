@@ -8,6 +8,7 @@ import { valorEditavelParaDecimal } from "@/lib/format";
 import { registrarEJogarErro } from "@/lib/erros";
 import { mensagemDeErro, type ResultadoFormulario } from "@/lib/forms/resultado";
 import { idDoLinkAnuncio, validarIdELink } from "@/lib/gestoes/anuncio";
+import { atualizarLocalizacao } from "@/lib/imoveis/localizacao";
 
 function texto(formData: FormData, campo: string): string | null {
   const v = formData.get(campo);
@@ -161,6 +162,7 @@ export async function criarImovelAction(_prev: unknown, formData: FormData): Pro
   }
 
   await sincronizarProprietarios(novo.id, formData);
+  await atualizarLocalizacao(novo.id, 4000);
 
   await logAlteracao({
     entidadeTipo: "imoveis",
@@ -191,6 +193,8 @@ export async function atualizarImovelAction(_prev: unknown, formData: FormData):
       .catch((erro) => registrarEJogarErro({ entidadeTipo: "imoveis", entidadeId: id, acao: "editar", erro }));
 
     await sincronizarProprietarios(id, formData);
+    // só consulta a Prefeitura quando a inscrição mudou ou o imóvel ainda não foi procurado
+    if (antes.inscricao !== depois.inscricao || antes.cidade_id !== depois.cidade_id || !antes.localizacao_origem) await atualizarLocalizacao(id, 4000);
 
     await logAlteracao({
       entidadeTipo: "imoveis",

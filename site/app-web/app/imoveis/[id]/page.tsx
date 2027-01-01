@@ -1,3 +1,6 @@
+import { PontoImovel } from "@/components/ponto-imovel";
+import { acessosDaSessao, nivelEmModulos } from "@/lib/acessos";
+import { formatData } from "@/lib/format";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Topbar } from "@/components/topbar";
@@ -28,6 +31,7 @@ export default async function ImovelDetalhePage({
   const { salvo, embed } = await searchParams;
   const embutido = embed === "1";
   const session = await getAdminSession();
+  const podeEditar = !!session && nivelEmModulos(acessosDaSessao(session), ["imoveis"]) === "editar";
 
   const [imovel, clientes, parceiros, estados, cidades, manutencoes, bairrosCadastrados, lojas, ordensMarketing] = await Promise.all([
     prisma.imoveis.findUnique({
@@ -36,7 +40,8 @@ export default async function ImovelDetalhePage({
         parceiros: true,
         cidades: true,
         estados: true,
-        imoveis_proprietarios: { include: { clientes: true }, orderBy: { ordem: "asc" } }
+        imoveis_proprietarios: { include: { clientes: true }, orderBy: { ordem: "asc" } },
+        propostas: { orderBy: { created_at: "asc" }, select: { created_at: true, parceiros: { select: { nome: true } } } }
       }
     }),
     prisma.clientes.findMany({
@@ -130,6 +135,16 @@ export default async function ImovelDetalhePage({
         )}
       </div>
       <div className="text-xs text-gray-400 mb-4">Id imóvel: {imovel.id_legado ?? imovel.id}</div>
+
+      {imovel.origem === "externo" && (
+        <div className="bg-amber-50 border border-amber-200 text-amber-800 text-xs rounded-lg px-3 py-2 mb-4">
+          <strong>Imóvel externo.</strong> Entrou pelo item 2 de uma proposta de compra e venda
+          {imovel.propostas.length > 0 && <>: {imovel.propostas.map((p) => `${p.parceiros.nome} (${formatData(p.created_at)})`).join(", ")}</>}.
+          {!imovel.parceiro_id && " Quando um corretor reivindicar, escolha-o como parceiro captador aqui na ficha."}
+        </div>
+      )}
+
+      <PontoImovel imovelId={imovel.id} latitude={imovel.latitude} longitude={imovel.longitude} origem={imovel.localizacao_origem} podeEditar={podeEditar && !imovel.excluido} />
 
       <div className="bg-white border border-gray-200 rounded-xl p-4 mb-5">
         <div className="flex items-center justify-between mb-3 flex-wrap gap-2">

@@ -13,6 +13,10 @@ import { TIPO_CONDICAO_OPCOES, FORMA_PAGAMENTO_CONDICAO_OPCOES, MOMENTO_CONDICAO
 import { validarCpfCnpj } from "@/lib/clientes/validacao";
 import { buscarCep, UF_PARA_ESTADO } from "@/lib/enderecos";
 import { gerarPropostaAction, atualizarPropostaAction } from "@/app/portal/proposta/actions";
+import { SeletorImovelProposta, rotuloImovel } from "@/components/seletor-imovel-proposta";
+import { mesmoImovel } from "@/lib/imoveis/externo";
+import { TIPOS_IMOVEL } from "@/lib/imoveis/opcoes";
+import type { ImovelParaProposta } from "@/lib/imoveis/da-proposta";
 
 type Banco = { id: string; nome: string; codigo: string | null };
 
@@ -95,7 +99,14 @@ type ValoresIniciaisProposta = {
   condicoes: CondicaoPagamento[];
   formaPagamento: string;
   dataFechamento: string;
+  modoImovel: ModoImovel;
+  imovelId: string;
+  tipoImovel: string;
+  inscricao: string;
 };
+
+// "" = ainda não escolheu entre imóvel do SisEng e imóvel de fora
+type ModoImovel = "" | "siseng" | "fora";
 
 function clienteVazio(): ClienteLinha {
   return {
@@ -153,6 +164,10 @@ type RascunhoProposta = {
   valorProposta: string;
   dataFechamento: string;
   condicoes: CondicaoPagamento[];
+  modoImovel?: ModoImovel;
+  imovelId?: string;
+  tipoImovel?: string;
+  inscricao?: string;
 };
 
 function formatarDataHoraRascunho(ms: number): string {
@@ -169,6 +184,7 @@ export function PortalPropostaForm({
   bancos,
   estados,
   cidades,
+  imoveis,
   propostaId,
   valoresIniciais
 }: {
@@ -177,6 +193,7 @@ export function PortalPropostaForm({
   bancos: Banco[];
   estados: { id: string; nome: string }[];
   cidades: { id: string; nome: string; estado_id: string }[];
+  imoveis: ImovelParaProposta[];
   // Presentes só na tela de edição (app/portal/proposta/[id]/editar) — sem
   // eles o formulário se comporta exatamente como antes (criar proposta nova).
   propostaId?: string;
@@ -190,6 +207,11 @@ export function PortalPropostaForm({
       : clienteVazio()
   );
 
+  const [modoImovel, setModoImovel] = useState<ModoImovel>(valoresIniciais?.modoImovel ?? "");
+  const [imovelId, setImovelId] = useState(valoresIniciais?.imovelId ?? "");
+  const [tipoImovel, setTipoImovel] = useState(valoresIniciais?.tipoImovel ?? "");
+  const [inscricao, setInscricao] = useState(valoresIniciais?.inscricao ?? "");
+  const imovelEscolhido = imoveis.find((i) => i.id === imovelId) ?? null;
   const [descricao, setDescricao] = useState(valoresIniciais?.descricao ?? "");
   const [cep, setCep] = useState("");
   const [rua, setRua] = useState(valoresIniciais?.rua ?? "");
@@ -206,7 +228,7 @@ export function PortalPropostaForm({
   const [novaCondicao, setNovaCondicao] = useState<CondicaoPagamento>(condicaoVazia());
 
   const [enviando, setEnviando] = useState(false);
-  const [resultado, setResultado] = useState<{ ok: true; url: string } | { ok: false; erro: string } | null>(null);
+  const [resultado, setResultado] = useState<{ ok: true; url: string; aviso: string | null } | { ok: false; erro: string } | null>(null);
 
   const [rascunhoEncontrado, setRascunhoEncontrado] = useState<RascunhoProposta | null>(null);
   const [rascunhoSalvoAgora, setRascunhoSalvoAgora] = useState(false);
@@ -239,7 +261,11 @@ export function PortalPropostaForm({
       estado,
       valorProposta,
       dataFechamento,
-      condicoes
+      condicoes,
+      modoImovel,
+      imovelId,
+      tipoImovel,
+      inscricao
     };
   }
 
@@ -253,7 +279,7 @@ export function PortalPropostaForm({
       // localStorage indisponível — segue sem rascunho
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cliente, descricao, cep, rua, numero, complemento, bairro, cidade, estado, valorProposta, dataFechamento, condicoes]);
+  }, [cliente, descricao, cep, rua, numero, complemento, bairro, cidade, estado, valorProposta, dataFechamento, condicoes, modoImovel, imovelId, tipoImovel, inscricao]);
 
   function restaurarRascunho() {
     if (!rascunhoEncontrado) return;
@@ -270,6 +296,10 @@ export function PortalPropostaForm({
     setValorProposta(r.valorProposta);
     setDataFechamento(r.dataFechamento);
     setCondicoes(r.condicoes);
+    setModoImovel(r.modoImovel ?? "fora");
+    setImovelId(r.imovelId ?? "");
+    setTipoImovel(r.tipoImovel ?? "");
+    setInscricao(r.inscricao ?? "");
     setRascunhoEncontrado(null);
   }
 
@@ -358,6 +388,46 @@ export function PortalPropostaForm({
     setEstado((atual) => UF_PARA_ESTADO[encontrado.uf] ?? encontrado.uf ?? atual);
   }
 
+  function limparEndereco() {
+    setCep("");
+    setRua("");
+    setNumero("");
+    setComplemento("");
+    setBairro("");
+    setCidade("");
+    setEstado("");
+  }
+
+  // Trocar de "do SisEng" para "de fora" (ou o contrário) não pode levar o endereço de um imóvel para o outro.
+  function trocarModoImovel(modo: ModoImovel) {
+    if (modo === modoImovel) return;
+    if (imovelId) {
+      limparEndereco();
+      if (descricao === (imovelEscolhido?.descricao ?? "")) setDescricao("");
+    }
+    setImovelId("");
+    setModoImovel(modo);
+  }
+
+  // O endereço vem do cadastro só para sair no documento; mexer nele aqui não altera o imóvel.
+  function escolherImovel(i: ImovelParaProposta) {
+    if (!descricao.trim() || descricao === (imovelEscolhido?.descricao ?? "")) setDescricao(i.descricao ?? "");
+    setModoImovel("siseng");
+    setImovelId(i.id);
+    setCep("");
+    setRua(i.rua || i.endereco.split(" - ")[0]);
+    setNumero(i.numero);
+    setComplemento(i.complemento);
+    setBairro(i.bairro);
+    setCidade(i.cidade);
+    setEstado(i.estado);
+  }
+
+  const parecido =
+    modoImovel === "fora"
+      ? (imoveis.find((i) => mesmoImovel({ rua, numero, complemento }, { rua: i.rua, numero: i.numero, complemento: i.complemento })) ?? null)
+      : null;
+
   function adicionarCondicao() {
     if (!novaCondicao.valor.trim()) return;
     setCondicoes((atual) => [...atual, novaCondicao]);
@@ -384,6 +454,10 @@ export function PortalPropostaForm({
       formData.set("valor_proposta", valorProposta);
       formData.set("data_fechamento", dataFechamento);
       formData.set("condicoesJson", JSON.stringify(condicoes));
+      formData.set("modo_imovel", modoImovel);
+      formData.set("imovel_id", imovelId);
+      formData.set("tipo_imovel", tipoImovel);
+      formData.set("inscricao", inscricao);
 
       const r =
         editando && propostaId
@@ -410,7 +484,8 @@ export function PortalPropostaForm({
     }
   }
 
-  const podeGerar = cliente.nome.trim().length > 0 && rua.trim().length > 0 && valorProposta.trim().length > 0;
+  const imovelDefinido = modoImovel === "fora" || (modoImovel === "siseng" && Boolean(imovelId));
+  const podeGerar = cliente.nome.trim().length > 0 && imovelDefinido && rua.trim().length > 0 && valorProposta.trim().length > 0;
 
   return (
     <div className="flex flex-col gap-5">
@@ -704,10 +779,69 @@ export function PortalPropostaForm({
 
       <div className="bg-white border border-gray-200 rounded-xl p-4">
         <div className="text-sm font-bold text-gray-800 mb-1">2. Imóvel</div>
-        <p className="text-[11px] text-gray-400 mb-3">
-          Não é cadastrado no sistema — só entra no texto da proposta, do jeito que for digitado aqui.
-        </p>
+        <p className="text-[11px] text-gray-400 mb-3">Escolha primeiro se o imóvel já está no SisEng ou se é de fora.</p>
+        <div className="grid grid-cols-2 gap-2 mb-3 md:max-w-md">
+          {(
+            [
+              ["siseng", "Imóvel do SisEng"],
+              ["fora", "Imóvel de fora"]
+            ] as const
+          ).map(([valor, rotulo]) => (
+            <button
+              key={valor}
+              type="button"
+              aria-pressed={modoImovel === valor}
+              onClick={() => trocarModoImovel(valor)}
+              className={`rounded-lg border px-3 py-2 text-xs font-semibold ${modoImovel === valor ? "bg-primary text-white border-primary" : "bg-white text-gray-700 border-gray-300"}`}
+            >
+              {rotulo}
+            </button>
+          ))}
+        </div>
+
+        {modoImovel === "siseng" && (
+          <>
+            <SeletorImovelProposta imoveis={imoveis} escolhido={imovelEscolhido} aoEscolher={escolherImovel} aoTrocar={() => trocarModoImovel("")} />
+            {imovelId && (
+              <p className="text-[11px] text-gray-400 mb-3">Os campos abaixo saem no documento. Ajustar aqui não altera o cadastro do imóvel.</p>
+            )}
+          </>
+        )}
+        {modoImovel === "fora" && (
+          <p className="text-[11px] text-gray-500 bg-gray-50 border border-gray-200 rounded-lg px-3 py-2 mb-3">
+            Este imóvel vai para o cadastro de Imóveis do administrativo, sem proprietário e sem captador, com o valor e a descrição desta proposta.
+          </p>
+        )}
+        {parecido && (
+          <div className="text-xs bg-amber-50 border border-amber-200 text-amber-800 rounded-lg px-3 py-2 mb-3 flex items-center justify-between gap-2 flex-wrap">
+            <span>Esse endereço já está no SisEng: {rotuloImovel(parecido)}</span>
+            <button type="button" onClick={() => escolherImovel(parecido)} className="font-semibold underline">
+              Usar este
+            </button>
+          </div>
+        )}
+
+        {imovelDefinido && (
         <div className="grid md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3">
+          {modoImovel === "fora" && (
+            <>
+              <div>
+                <label className={LABEL}>Tipo do imóvel (opcional)</label>
+                <select className={CAMPO} value={tipoImovel} onChange={(e) => setTipoImovel(e.target.value)}>
+                  <option value="">—</option>
+                  {TIPOS_IMOVEL.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className={LABEL}>Inscrição municipal (opcional)</label>
+                <input className={CAMPO} inputMode="numeric" value={inscricao} onChange={(e) => setInscricao(e.target.value)} placeholder="Marca o imóvel no mapa" />
+              </div>
+            </>
+          )}
           <div className="md:col-span-2">
             <label className={LABEL}>Descrição do imóvel</label>
             <input className={CAMPO} value={descricao} onChange={(e) => setDescricao(e.target.value)} />
@@ -747,6 +881,7 @@ export function PortalPropostaForm({
             <input className={CAMPO} value={estado} onChange={(e) => setEstado(e.target.value)} />
           </div>
         </div>
+        )}
       </div>
 
       <div className="bg-white border border-gray-200 rounded-xl p-4">
@@ -944,6 +1079,7 @@ export function PortalPropostaForm({
         )}
         {resultado && !resultado.ok && <span className="text-xs text-red-600">{resultado.erro}</span>}
       </div>
+      {resultado?.ok && resultado.aviso && <p className="text-xs text-gray-600">{resultado.aviso}</p>}
 
       {/* Lembrete pra não confundir com a transação de verdade — a Proposta é
           só um documento pro cliente, o administrativo não fica sabendo dela

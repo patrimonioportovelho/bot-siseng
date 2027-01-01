@@ -40,6 +40,7 @@ import {
   whereLojaFiltroMovimentacao,
   whereLojaFiltroParceiro
 } from "@/lib/lojas/filtro";
+import { SEM_EXTERNO_LIVRE } from "@/lib/imoveis/externo";
 
 export const dynamic = "force-dynamic";
 
@@ -173,7 +174,7 @@ export default async function DashboardPage({
       select: { estado_civil: true, renda_bruta: true, data_nascimento: true }
     }),
     prisma.imoveis.findMany({
-      where: { excluido: false, ...whereLojaFiltro(lojasFiltro) },
+      where: { excluido: false, ...whereLojaFiltro(lojasFiltro), AND: [SEM_EXTERNO_LIVRE] },
       select: {
         valor_venda: true,
         valor_avaliacao: true,
@@ -244,7 +245,7 @@ export default async function DashboardPage({
     clientesCadastradosPorParceiroPeriodo,
     imoveisCaptadosPorParceiroPeriodo
   ] = await Promise.all([
-    prisma.imoveis.count({ where: { excluido: false, ...whereLojaFiltro(lojasFiltro) } }),
+    prisma.imoveis.count({ where: { excluido: false, ...whereLojaFiltro(lojasFiltro), AND: [SEM_EXTERNO_LIVRE] } }),
     prisma.transacoes.count({
       where: { excluido: false, status: STATUS_TRANSACAO_EM_ABERTO, ...whereLojaFiltroObrigatorio(lojasFiltro) }
     }),
@@ -307,7 +308,7 @@ export default async function DashboardPage({
       }
     }),
     prisma.imoveis.count({
-      where: { excluido: false, data_cadastro: { gte: inicio, lt: fimExclusivo }, ...whereLojaFiltro(lojasFiltro) }
+      where: { excluido: false, data_cadastro: { gte: inicio, lt: fimExclusivo }, ...whereLojaFiltro(lojasFiltro), AND: [SEM_EXTERNO_LIVRE] }
     }),
     // Transações "recentes" agora significa "assinadas dentro do período
     // selecionado", ordenadas pela própria Data de assinatura — não mais

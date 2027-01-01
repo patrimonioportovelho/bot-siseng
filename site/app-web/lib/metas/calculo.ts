@@ -1,3 +1,4 @@
+import { SEM_EXTERNO_LIVRE } from "@/lib/imoveis/externo";
 import { prisma } from "@/lib/prisma";
 import { diasParaVencimento, formatMoeda } from "@/lib/format";
 import { tipoMetaOpcao } from "./opcoes";
@@ -62,6 +63,7 @@ export async function calcularAlcancado(meta: MetaParaCalculo): Promise<number> 
       return prisma.imoveis.count({
         where: {
           excluido: false,
+          ...SEM_EXTERNO_LIVRE,
           created_at: rangeTimestamp(meta.periodo_inicio, meta.periodo_fim),
           ...(meta.parceiro_id ? { parceiro_id: meta.parceiro_id } : {})
         }

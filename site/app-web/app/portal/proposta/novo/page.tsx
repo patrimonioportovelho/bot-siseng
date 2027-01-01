@@ -5,6 +5,7 @@ import { requirePortalSession } from "@/lib/portal-auth";
 import { PortalHeader } from "@/components/portal-header";
 import { PortalPropostaForm } from "@/components/portal-proposta-form";
 import { formatCpf, formatCnpj } from "@/lib/format";
+import { listarImoveisParaProposta } from "@/lib/imoveis/da-proposta";
 
 export const dynamic = "force-dynamic";
 // Mesmo motivo do portal de Compra e Venda (ver comentário lá): cadastro
@@ -14,15 +15,13 @@ export const maxDuration = 30;
 
 // Formulário "Proposta de Compra e Venda" — mesma restrição de acesso do
 // Contrato de Gestão (só corretor logado no portal, email @remax.com.br +
-// função Corretor, ver lib/portal-auth.ts). Diferente da Gestão, o imóvel
-// aqui é sempre texto livre (nunca vira registro em `imoveis`) — a proposta
-// normalmente é sobre imóvel externo, sem proprietário cadastrado no
-// sistema. Só o cliente (comprador/interessado) é reaproveitado/cadastrado
-// do jeito de sempre, pra evitar duplicidade.
+// função Corretor, ver lib/portal-auth.ts). O imóvel é escolhido no cadastro
+// ou, quando é de fora, entra no cadastro como "externo" (sem proprietário e
+// sem captador). Cliente e imóvel são reaproveitados para não duplicar.
 export default async function PortalPropostaNovoPage() {
   const session = await requirePortalSession();
 
-  const [corretor, clientesDoCorretor, bancos, estados, cidades] = await Promise.all([
+  const [corretor, clientesDoCorretor, bancos, estados, cidades, imoveis] = await Promise.all([
     prisma.parceiros.findUnique({
       where: { id: session.parceiroId },
       select: { id: true, nome: true, creci: true, cpf: true }
@@ -42,7 +41,8 @@ export default async function PortalPropostaNovoPage() {
     // cliente novo com a conta certinha desde o cadastro.
     prisma.bancos.findMany({ orderBy: { nome: "asc" } }),
     prisma.estados.findMany({ orderBy: { nome: "asc" } }),
-    prisma.cidades.findMany({ orderBy: { nome: "asc" } })
+    prisma.cidades.findMany({ orderBy: { nome: "asc" } }),
+    listarImoveisParaProposta(session.parceiroId)
   ]);
 
   if (!corretor) {
@@ -69,8 +69,8 @@ export default async function PortalPropostaNovoPage() {
 
         <div className="text-lg font-bold text-gray-900 mb-1">Proposta de Compra e Venda</div>
         <p className="text-xs text-gray-500 mb-3">
-          Preencha os dados do cliente e do imóvel. O imóvel não é cadastrado no sistema — é usado só
-          para preencher o documento, já que a proposta normalmente é sobre um imóvel externo.
+          Preencha os dados do cliente e do imóvel. Escolha um imóvel do SisEng ou informe um de fora,
+          que entra no cadastro para consulta.
         </p>
         <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-[11px] text-amber-800 mb-6">
           Isso gera só o <strong>documento de oferta</strong> pra você levar ao cliente — não avisa o
@@ -91,6 +91,7 @@ export default async function PortalPropostaNovoPage() {
           bancos={bancos.map((b) => ({ id: b.id, nome: b.nome, codigo: b.codigo }))}
           estados={estados.map((e) => ({ id: e.id, nome: e.nome }))}
           cidades={cidades.map((c) => ({ id: c.id, nome: c.nome, estado_id: c.estado_id }))}
+          imoveis={imoveis}
         />
       </div>
     </div>

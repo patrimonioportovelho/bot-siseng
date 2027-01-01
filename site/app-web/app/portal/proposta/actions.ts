@@ -10,6 +10,7 @@ import { registrarEJogarErro } from "@/lib/erros";
 import { buscarClienteDuplicado, mensagemClienteDuplicado } from "@/lib/clientes/duplicidade";
 import { validarCpfCnpj } from "@/lib/clientes/validacao";
 import { montarEnderecoPF } from "@/lib/clientes/endereco";
+import { resolverImovelDaProposta, type SituacaoImovel } from "@/lib/imoveis/da-proposta";
 
 function texto(formData: FormData, campo: string): string | null {
   const v = formData.get(campo);
@@ -143,6 +144,62 @@ function parseCondicoes(formData: FormData): CondicaoDigitada[] {
   }
 }
 
+// Item 2 da proposta: imóvel do cadastro ("siseng") ou de fora ("fora").
+function escolhaDoImovel(formData: FormData) {
+  return {
+    modo: texto(formData, "modo_imovel") === "siseng" ? ("siseng" as const) : ("fora" as const),
+    imovelId: texto(formData, "imovel_id")
+  };
+}
+
+const AVISO_IMOVEL: Record<SituacaoImovel, string | null> = {
+  escolhido: null,
+  criado: "O imóvel entrou no cadastro do administrativo como imóvel de fora.",
+  atualizado: "O cadastro do imóvel de fora foi atualizado junto.",
+  ja_cadastrado: "Esse endereço já estava no SisEng: a proposta foi ligada ao cadastro existente, sem alterá-lo."
+};
+
+// Liga a proposta ao imóvel (e cria o imóvel de fora quando é o caso).
+async function ligarImovel(
+  formData: FormData,
+  propostaId: string,
+  imovelAtualId: string | null,
+  parceiroId: string,
+  valor: number
+): Promise<{ ok: true; aviso: string | null } | { ok: false; erro: string }> {
+  const { modo, imovelId } = escolhaDoImovel(formData);
+  const r = await resolverImovelDaProposta({
+    modo,
+    imovelId,
+    propostaId,
+    imovelAtualId,
+    dados: {
+      descricao: texto(formData, "descricao"),
+      tipoImovel: texto(formData, "tipo_imovel"),
+      inscricao: texto(formData, "inscricao"),
+      rua: texto(formData, "rua"),
+      numero: texto(formData, "numero"),
+      complemento: texto(formData, "complemento"),
+      bairro: texto(formData, "bairro"),
+      cidade: texto(formData, "cidade"),
+      estado: texto(formData, "estado"),
+      valor
+    }
+  });
+  if (!r.ok) return r;
+  await prisma.propostas.update({ where: { id: propostaId }, data: { imovel_id: r.imovelId } });
+  if (r.situacao === "criado") {
+    await logAlteracaoPortal({
+      parceiroId,
+      entidadeTipo: "imoveis",
+      entidadeId: r.imovelId,
+      acao: "criar_externo_via_proposta",
+      dadosDepois: { proposta: propostaId }
+    });
+  }
+  return { ok: true, aviso: AVISO_IMOVEL[r.situacao] };
+}
+
 function dataCurtaTexto(t: string): string {
   if (!t) return "";
   const d = new Date(t);
@@ -255,12 +312,11 @@ async function resolverClienteDaProposta(
 
 // Gera a Proposta de Compra e Venda a partir do formulário do portal:
 // reaproveita o cliente já cadastrado quando escolhido (evita duplicar),
-// cria um novo se for o caso, grava a proposta (imóvel só em texto — NUNCA
-// vira registro de `imoveis`, já que geralmente é sobre imóvel externo, sem
-// proprietário na base) e gera o .docx.
+// cria um novo se for o caso, grava a proposta, liga ao imóvel (do cadastro ou
+// de fora, ver lib/imoveis/da-proposta.ts) e gera o .docx.
 export async function gerarPropostaAction(
   formData: FormData
-): Promise<{ ok: true; url: string } | { ok: false; erro: string }> {
+): Promise<{ ok: true; url: string; aviso: string | null } | { ok: false; erro: string }> {
   const session = await requirePortalSession();
 
   try {
@@ -268,6 +324,8 @@ export async function gerarPropostaAction(
     if (!clienteForm) {
       return { ok: false, erro: "Informe o cliente (comprador/interessado) da proposta." };
     }
+    const escolha = escolhaDoImovel(formData);
+    if (escolha.modo === "siseng" && !escolha.imovelId) return { ok: false, erro: "Escolha o imóvel do SisEng." };
 
     const descricao = texto(formData, "descricao");
     const rua = texto(formData, "rua");
@@ -316,6 +374,9 @@ export async function gerarPropostaAction(
       })
       .catch((erro: unknown) => registrarEJogarErro({ entidadeTipo: "propostas", acao: "criar_via_portal", erro }));
 
+    const ligado = await ligarImovel(formData, proposta.id, null, session.parceiroId, valorProposta);
+    if (!ligado.ok) return ligado;
+
     const url = await gerarDocumento({
       tipoDocumento: "proposta_compra_venda",
       entidadeTipo: "proposta",
@@ -330,7 +391,7 @@ export async function gerarPropostaAction(
       dadosDepois: { cliente: cliente.nome, valor: String(valorProposta), url }
     });
 
-    return { ok: true, url };
+    return { ok: true, url, aviso: ligado.aviso };
   } catch (erro) {
     const mensagem = erro instanceof Error ? erro.message : String(erro);
     return { ok: false, erro: mensagem };
@@ -357,7 +418,7 @@ export async function gerarPropostaAction(
 export async function atualizarPropostaAction(
   propostaId: string,
   formData: FormData
-): Promise<{ ok: true; url: string } | { ok: false; erro: string }> {
+): Promise<{ ok: true; url: string; aviso: string | null } | { ok: false; erro: string }> {
   const session = await requirePortalSession();
 
   try {
@@ -370,6 +431,8 @@ export async function atualizarPropostaAction(
     if (!clienteForm) {
       return { ok: false, erro: "Informe o cliente (comprador/interessado) da proposta." };
     }
+    const escolha = escolhaDoImovel(formData);
+    if (escolha.modo === "siseng" && !escolha.imovelId) return { ok: false, erro: "Escolha o imóvel do SisEng." };
 
     const descricao = texto(formData, "descricao");
     const rua = texto(formData, "rua");
@@ -417,6 +480,9 @@ export async function atualizarPropostaAction(
       })
       .catch((erro: unknown) => registrarEJogarErro({ entidadeTipo: "propostas", acao: "editar_via_portal", erro }));
 
+    const ligado = await ligarImovel(formData, proposta.id, propostaAtual.imovel_id, session.parceiroId, valorProposta);
+    if (!ligado.ok) return ligado;
+
     const url = await gerarDocumento({
       tipoDocumento: "proposta_compra_venda",
       entidadeTipo: "proposta",
@@ -431,7 +497,7 @@ export async function atualizarPropostaAction(
       dadosDepois: { cliente: cliente.nome, valor: String(valorProposta), url }
     });
 
-    return { ok: true, url };
+    return { ok: true, url, aviso: ligado.aviso };
   } catch (erro) {
     const mensagem = erro instanceof Error ? erro.message : String(erro);
     return { ok: false, erro: mensagem };

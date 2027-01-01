@@ -4,6 +4,7 @@ import { Pagination } from "@/components/pagination";
 import { prisma } from "@/lib/prisma";
 import { formatMoeda } from "@/lib/format";
 import { lojasSelecionadas, whereLojaFiltro } from "@/lib/lojas/filtro";
+import { ORIGEM_EXTERNO } from "@/lib/imoveis/externo";
 
 export const dynamic = "force-dynamic";
 
@@ -12,15 +13,17 @@ const PAGE_SIZE = 50;
 export default async function ImoveisPage({
   searchParams
 }: {
-  searchParams: Promise<{ q?: string; page?: string; excluido?: string }>;
+  searchParams: Promise<{ q?: string; page?: string; excluido?: string; externos?: string }>;
 }) {
-  const { q, page: pageParam, excluido } = await searchParams;
+  const { q, page: pageParam, excluido, externos } = await searchParams;
+  const soExternos = externos === "1";
   const termo = (q ?? "").trim();
   const page = Math.max(1, Number(pageParam ?? "1") || 1);
   const lojasFiltro = await lojasSelecionadas();
 
   const where = {
     excluido: false,
+    ...(soExternos ? { origem: ORIGEM_EXTERNO } : {}),
     // Filtro de Loja (seletor no Topbar) — imóvel sem loja definida
     // (cadastro anterior a 01/08/2026) continua aparecendo em qualquer filtro.
     AND: [
@@ -76,6 +79,7 @@ export default async function ImoveisPage({
           <div className="text-sm font-bold text-gray-800">Imóveis ({total})</div>
           <div className="flex gap-2 flex-wrap">
             <form className="flex gap-2 flex-wrap">
+              {soExternos && <input type="hidden" name="externos" value="1" />}
               <input
                 type="text"
                 name="q"
@@ -87,6 +91,16 @@ export default async function ImoveisPage({
                 Buscar
               </button>
             </form>
+            <Link href="/imoveis/mapa" className="text-xs bg-white border border-gray-300 text-gray-600 rounded-lg px-3 py-1.5 font-semibold whitespace-nowrap">
+              Mapa
+            </Link>
+            <Link
+              href={soExternos ? "/imoveis" : "/imoveis?externos=1"}
+              title="Imóveis de fora, que entraram por propostas"
+              className={`text-xs rounded-lg px-3 py-1.5 font-semibold border whitespace-nowrap ${soExternos ? "bg-gray-800 text-white border-gray-800" : "bg-white border-gray-300 text-gray-600"}`}
+            >
+              {soExternos ? "✓ Externos" : "Externos"}
+            </Link>
             <Link
               href="/imoveis/novo"
               className="text-xs bg-primary text-white rounded-lg px-3 py-1.5 font-semibold whitespace-nowrap"
@@ -116,9 +130,12 @@ export default async function ImoveisPage({
               >
                 <span className="text-xs text-gray-500 truncate">{i.id_legado ?? i.id}</span>
                 <span className="text-xs truncate">
+                  {i.origem === ORIGEM_EXTERNO && (
+                    <span className="text-[10px] font-semibold rounded-full border border-amber-300 bg-amber-50 text-amber-700 px-1.5 py-0.5 mr-1.5">Externo</span>
+                  )}
                   <span className="font-medium text-gray-800">
-                    {primeiroProprietario}
-                    {outrosProprietarios}
+                    {/* externo não tem proprietário: o endereço é o que identifica */}
+                    {i.origem === ORIGEM_EXTERNO && !proprietarios.length ? (i.endereco ?? "Sem endereço") : `${primeiroProprietario}${outrosProprietarios}`}
                   </span>
                   <span className="text-gray-400"> · {parceiroNome ?? "sem parceiro"}</span>
                 </span>
@@ -137,7 +154,7 @@ export default async function ImoveisPage({
           )}
         </div>
 
-        <Pagination page={page} totalPages={totalPages} basePath="/imoveis" q={termo} />
+        <Pagination page={page} totalPages={totalPages} basePath="/imoveis" q={termo} extraParams={{ externos: soExternos ? "1" : undefined }} />
       </div>
     </div>
   );

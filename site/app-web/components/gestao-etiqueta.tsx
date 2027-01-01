@@ -68,6 +68,7 @@ export function GestaoEtiqueta({
   corretor,
   linkDoImovel,
   documento,
+  estudo,
   mensagens,
   acompanhamento,
   historico,
@@ -83,6 +84,8 @@ export function GestaoEtiqueta({
   corretor: string | null;
   linkDoImovel?: ReactNode;
   documento: ReactNode;
+  // estudo de mercado (análise comparativa)
+  estudo: ReactNode;
   // gerador de mensagens de WhatsApp (portal, só na ficha de captação)
   mensagens?: ReactNode;
   // checklist, atividades e notas (só administrativo)
@@ -149,7 +152,7 @@ export function GestaoEtiqueta({
           <Campo label="Valor de venda" valor={valor} />
           <Campo label="Honorários" valor={honorario} />
           <Campo label="Prazo" valor={gestao.prazo_gestao_dias ? `${gestao.prazo_gestao_dias} dias` : null} />
-          <Campo label="Assinatura" valor={gestao.data_assinatura ? formatDataCalendario(gestao.data_assinatura) : null} />
+          <Campo label="Data do contrato" valor={gestao.data_assinatura ? formatDataCalendario(gestao.data_assinatura) : null} />
           <Campo label="Chave" valor={chaveCom} />
           <Campo label="Cadastrado em" valor={formatData(gestao.created_at)} />
         </div>
@@ -184,6 +187,7 @@ export function GestaoEtiqueta({
   const abas: AbaEtiqueta[] = [
     { id: "informacoes", rotulo: "Informações", conteudo: informacoes },
     { id: "documento", rotulo: ehCaptacao ? "Ficha e assinatura" : "Contrato e assinatura", conteudo: documento },
+    { id: "estudo", rotulo: "Estudo de mercado", conteudo: estudo },
     ...(mensagens ? [{ id: "mensagens", rotulo: "Mensagens", conteudo: mensagens }] : []),
     ...(acompanhamento ? [{ id: "acompanhamento", rotulo: "Atividades e notas", conteudo: acompanhamento }] : []),
     { id: "historico", rotulo: historico.length ? `Histórico (${historico.length})` : "Histórico", conteudo: <ImovelHistorico itens={historico} subtitulo={`Tudo o que aconteceu com esta ${(TIPO_GESTAO_LABEL[gestao.tipo] ?? "gestão").toLowerCase()}`} /> }

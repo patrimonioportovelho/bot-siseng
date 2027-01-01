@@ -16,6 +16,8 @@ import { requireAdminSession } from "@/lib/auth";
 import { acessosDaSessao, nivelEmModulos } from "@/lib/acessos";
 import { GestaoEtiqueta, SELECT_IMOVEL_DA_ETIQUETA } from "@/components/gestao-etiqueta";
 import { LinkPainel } from "@/components/etiqueta-abas";
+import { EstudoMercado } from "@/components/estudo-mercado";
+import { carregarEstudo } from "@/lib/acm/dados";
 import { historicoDaGestao } from "@/lib/gestoes/historico";
 import {
   atualizarGestaoAction,
@@ -97,7 +99,7 @@ export default async function GestaoDetalhePage({
 
   const todosProprietarios = [{ id: gestao.clientes.id, nome: gestao.clientes.nome }, ...outrosProprietarios];
 
-  const historico = await historicoDaGestao(gestao.id, { interno: true });
+  const [historico, estudo] = await Promise.all([historicoDaGestao(gestao.id, { interno: true }), carregarEstudo(gestao.id, { parceiroId: sessao.parceiroId, admin: podeEditarDocumento })]);
   // o formulário roda no navegador: recebe só os campos que ele usa
   const paraFormulario = {
     id: gestao.id,
@@ -161,6 +163,16 @@ export default async function GestaoDetalhePage({
           </Link>
         }
         historico={historico}
+        estudo={
+          estudo &&
+          (podeEditarDocumento ? (
+            <EstudoMercado area="admin" gestaoId={gestao.id} dados={estudo} />
+          ) : (
+            <a href={`/gestoes/${gestao.id}/estudo`} target="_blank" rel="noreferrer" className="text-xs text-primary underline self-start">
+              Abrir o PDF do estudo de mercado ({estudo.amostras.length} amostra(s))
+            </a>
+          ))
+        }
         documento={
           <>
             {urlDocumento && ultimoDocumento && !documento?.versoes.length && (

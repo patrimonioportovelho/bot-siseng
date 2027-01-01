@@ -9,6 +9,8 @@ import { prisma } from "@/lib/prisma";
 import { resolverUrlDocumentoGerado } from "@/lib/supabase-admin";
 import { formatData } from "@/lib/format";
 import { GestaoEtiqueta, SELECT_IMOVEL_DA_ETIQUETA } from "@/components/gestao-etiqueta";
+import { EstudoMercado } from "@/components/estudo-mercado";
+import { carregarEstudo } from "@/lib/acm/dados";
 import { historicoDaGestao } from "@/lib/gestoes/historico";
 
 export const dynamic = "force-dynamic";
@@ -62,7 +64,7 @@ export default async function PortalGestaoEtiquetaPage({ params,
 
   const endereco = gestao.imoveis?.endereco ?? gestao.imoveis?.id_legado ?? "Imóvel";
 
-  const historico = await historicoDaGestao(gestao.id, { interno: false });
+  const [historico, estudo] = await Promise.all([historicoDaGestao(gestao.id, { interno: false }), carregarEstudo(gestao.id, { parceiroId: session.parceiroId, admin: false })]);
   const demais = gestao.imoveis.imoveis_proprietarios.map((v) => v.clientes.nome).filter((n) => n !== gestao.clientes.nome);
 
   return (
@@ -83,6 +85,7 @@ export default async function PortalGestaoEtiquetaPage({ params,
           corretor={session.nome}
           abaInicial={editar === "1" ? "documento" : undefined}
           historico={historico}
+          estudo={estudo && <EstudoMercado area="portal" gestaoId={gestao.id} dados={estudo} />}
           documento={
             <>
               {urlFicha && ficha && !documento?.versoes.length && (

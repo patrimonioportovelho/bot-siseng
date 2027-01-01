@@ -44,7 +44,7 @@ export async function historicoDaGestao(gestaoId: string, { interno }: { interno
   };
 
   if (!logs.some((l) => l.acao.startsWith("Cadastrou"))) marco("cadastro", gestao.data_cadastro, "cadastro", `${nome} aberta`, [], true);
-  marco("assinatura", gestao.data_assinatura, "negocios", `Contrato de ${nome.toLowerCase()} assinado`, [], true);
+  marco("assinatura", gestao.data_assinatura, "negocios", gestao.tipo === "captacao" ? "Data da ficha de captação" : "Data do contrato de gestão", [], true);
   marco("anuncio", gestao.anuncio_confirmado_em, "negocios", "Anúncio no site confirmado");
   if (interno) {
     for (const a of gestao.atividades) marco(`a-${a.id}`, a.data, "servicos", `${a.feito ? "Atividade feita" : "Atividade marcada"}: ${a.titulo}`, [a.notas], true);

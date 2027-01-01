@@ -157,7 +157,7 @@ export async function historicoDoImovel(imovelId: string, { financeiro }: { fina
     const nome = TIPO_GESTAO_LABEL[g.tipo] ?? "Gestão";
     const temCadastro = alteracoes(logs, "negocios", nome, nomearEtapas);
     if (!temCadastro) marco(`g-${g.id}`, g.data_cadastro, "negocios", `${nome} aberta`, [g.parceiros && `Corretor: ${g.parceiros.nome}`, `Etapa atual: ${etapaDaGestao(g.coluna)}`], true);
-    marco(`g-ass-${g.id}`, g.data_assinatura, "negocios", `Contrato de ${nome.toLowerCase()} assinado`, [], true);
+    marco(`g-ass-${g.id}`, g.data_assinatura, "negocios", g.tipo === "captacao" ? "Data da ficha de captação" : "Data do contrato de gestão", [], true);
     marco(`g-anu-${g.id}`, g.anuncio_confirmado_em, "negocios", "Anúncio no site confirmado");
     for (const a of g.atividades) marco(`ga-${a.id}`, a.data, "servicos", `${a.feito ? "Atividade feita" : "Atividade marcada"}: ${a.titulo}`, [a.notas], true);
     for (const n of g.notas) marco(`gn-${n.id}`, n.criado_em, "negocios", `Anotação na ${nome.toLowerCase()}`, [n.texto]);

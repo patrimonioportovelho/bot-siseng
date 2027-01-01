@@ -94,6 +94,7 @@ const ACOES: Record<string, string> = {
   email_compra_venda_enviado: "Enviou e-mail da venda",
   gerar_compra_venda: "Cadastrou a venda",
   gerar_locacao: "Cadastrou a locação",
+  estudo_mercado: "Gerou o estudo de mercado",
   gerar_proposta_compra_venda: "Fez a proposta",
   editar_proposta_compra_venda: "Alterou a proposta"
 };

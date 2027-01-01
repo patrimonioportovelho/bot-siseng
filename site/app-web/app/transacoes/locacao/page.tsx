@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Topbar } from "@/components/topbar";
 import { TransacoesLista } from "@/components/transacoes-lista";
 
@@ -23,6 +24,11 @@ export default async function TransacoesLocacaoPage({
           Cadastro apagado com sucesso.
         </div>
       )}
+      <div className="flex justify-end mb-2">
+        <Link href="/transacoes/locacao/reajustes" className="text-xs bg-white border border-gray-200 text-gray-600 rounded-lg px-3 py-1.5 font-semibold">
+          Reajustes e garantias
+        </Link>
+      </div>
       <TransacoesLista tipo="Locação" q={q} corretor={corretor} novoHref="/transacoes/novo?tipo=Loca%C3%A7%C3%A3o" />
     </div>
   );

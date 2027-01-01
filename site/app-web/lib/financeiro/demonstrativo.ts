@@ -175,3 +175,14 @@ export const textoDaComposicao = (itens: readonly ItemComposicao[], moeda: (v: n
     .flatMap((i) => [i.somar ? `${i.descricao} + ${moeda(i.somar)}` : "", i.diminuir ? `${i.descricao} – ${moeda(i.diminuir)}` : ""])
     .filter(Boolean)
     .join("  ·  ");
+
+// Depois de um reajuste do aluguel, os repasses antigos só fecham com os valores de antes.
+export function sugerirComHistorico(base: Parameters<typeof sugerirComposicao>[0], anteriores: readonly { aluguel: number; taxaAdm: number }[]) {
+  const atual = sugerirComposicao(base);
+  if (atual.fecha) return atual;
+  for (const valores of anteriores) {
+    const sugestao = sugerirComposicao({ ...base, ...valores });
+    if (sugestao.fecha) return sugestao;
+  }
+  return atual;
+}

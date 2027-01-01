@@ -156,6 +156,35 @@ export async function criarDocumento(modelo: Buffer, tituloPdf: string) {
       }
     },
 
+    // Texto corrido justificado, com espaçamento 1,5 (cartas e comunicados).
+    paragrafo(conteudo: string) {
+      const tam = 10.5;
+      const linhas = quebrar(conteudo, UTIL, tam, normal);
+      y -= 8;
+      linhas.forEach((linha, i) => {
+        garantir(16);
+        y -= 16;
+        const palavras = linha.split(" ");
+        if (i === linhas.length - 1 || palavras.length < 2) return texto(linha, M, y, { tam });
+        const sobra = (UTIL - palavras.reduce((s, p) => s + normal.widthOfTextAtSize(p, tam), 0)) / (palavras.length - 1);
+        let x = M;
+        for (const p of palavras) {
+          texto(p, x, y, { tam });
+          x += normal.widthOfTextAtSize(p, tam) + sobra;
+        }
+      });
+    },
+
+    assinatura(nome: string, papel: string) {
+      garantir(70);
+      y -= 55;
+      pagina.drawLine({ start: { x: LARG / 2 - 130, y }, end: { x: LARG / 2 + 130, y }, color: PRETO, thickness: 0.7 });
+      const centro = (t: string, base: number, tam: number, fonte: PDFFont) => texto(t, LARG / 2 - fonte.widthOfTextAtSize(limpar(t), tam) / 2, base, { tam, fonte });
+      centro(nome, y - 13, 9.5, negrito);
+      centro(papel, y - 25, 8.5, normal);
+      y -= 25;
+    },
+
     // Faixa de destaque com o valor final.
     barra(rotulo: string, valor: string) {
       garantir(22);

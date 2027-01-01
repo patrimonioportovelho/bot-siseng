@@ -1266,6 +1266,7 @@ model transacoes {
   encerramentos_transacao                                  encerramentos_transacao?
   movimentacoes                                            movimentacoes[]
   pagamentos                                               pagamentos[]
+  reajustes_aluguel                                        reajustes_aluguel[]
   recibos_locacao                                          recibos_locacao[]
   transacoes_contrapartes                                  transacoes_contrapartes[]
   // Participantes extra no rateio do honorário (ex.: coordenador de vendas)
@@ -2664,4 +2665,22 @@ model agenda_participantes {
 
   @@id([atividade_id, parceiro_id])
   @@index([parceiro_id], map: "idx_agenda_participantes_parceiro")
+}
+
+// Histórico dos reajustes de aluguel (ver database/migration_reajustes_aluguel.sql)
+model reajustes_aluguel {
+  id                       String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  transacao_id             String     @db.Uuid
+  aniversario              DateTime   @db.Date
+  indice                   String
+  percentual               Decimal    @default(0) @db.Decimal(8, 6)
+  aluguel_anterior         Decimal    @db.Decimal(14, 2)
+  aluguel_novo             Decimal    @db.Decimal(14, 2)
+  observacao               String?
+  valores_antes            Json?
+  aplicado_por_parceiro_id String?    @db.Uuid
+  created_at               DateTime   @default(now()) @db.Timestamptz(6)
+  transacoes               transacoes @relation(fields: [transacao_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([transacao_id, aniversario])
 }

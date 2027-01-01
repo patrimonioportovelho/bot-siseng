@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { formatCnpj, formatCpf, hojeInputDate } from "@/lib/format";
 import { calcularValorLocacaoSemEncargos } from "@/lib/transacoes/valores";
 import { CATEGORIAS_REPASSE_LOCACAO, lerComposicao, mesmoValor, totais } from "@/lib/financeiro/demonstrativo";
+import { aluguelNoMes } from "@/lib/locacao/reajuste-regras";
 import { MESES_CURTOS, arredondar, cepDoImovel, daComposicao, digitos, mesesSemLancamento, valorDoMes, type ValorDoMes } from "@/lib/financeiro/dimob-regras";
 
 // Conferência dos dados do ano para a DIMOB: locações (aluguel e comissão mês a mês) e vendas intermediadas.
@@ -51,6 +52,7 @@ const INCLUIR = {
   imoveis: { select: { id: true, endereco: true, rua: true, n_predial: true, bairro: true, cep: true } },
   clientes_transacoes_cliente_idToclientes: CLIENTE,
   clientes_transacoes_cliente_contraparte_idToclientes: CLIENTE,
+  reajustes_aluguel: { select: { aniversario: true, aluguel_anterior: true }, orderBy: { aniversario: "asc" } },
   movimentacoes: { where: { pago: true }, select: { tipo: true, valor: true, data_pagamento: true, demonstrativo: true, categorias_financeiras: { select: { nome: true } } } }
 } satisfies Prisma.transacoesInclude;
 
@@ -124,7 +126,16 @@ function montarLocacao(t: Transacao, ano: number, hoje: string): { locacao: Loca
       const d = soma.semDetalhe ? null : soma.detalhado;
       const v: ValorDoMes | null = d
         ? { aluguel: arredondar(d.aluguel), comissao: arredondar(d.comissao), encargos: arredondar(d.encargos), aviso: "", calculado: false }
-        : valorDoMes(soma, contrato);
+        : valorDoMes(soma, {
+            ...contrato,
+            // o aluguel que valia no mês, antes de reajustes posteriores
+            aluguel: aluguelNoMes(
+              t.reajustes_aluguel.map((r) => ({ aniversario: dia(r.aniversario), anterior: Number(r.aluguel_anterior) })),
+              ano,
+              mes,
+              contrato.aluguel
+            )
+          });
       return v ? [{ mes, ...v }] : [];
     });
 

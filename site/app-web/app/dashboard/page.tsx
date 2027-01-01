@@ -1,3 +1,4 @@
+import { contarReajustesAtrasados } from "@/lib/locacao/reajustes";
 import Link from "next/link";
 import { Topbar } from "@/components/topbar";
 import { KpiCard } from "@/components/kpi-card";
@@ -218,6 +219,7 @@ export default async function DashboardPage({
   ]);
   marketingPromise.catch(() => undefined);
 
+  const reajustesAtrasados = await contarReajustesAtrasados(lojasFiltro);
   const [
     totalImoveis,
     transacoesAbertas,
@@ -261,6 +263,7 @@ export default async function DashboardPage({
         valor_transacao: true,
         porc_honorario: true,
         tem_parceria: true,
+        reajustes_aluguel: { select: { aluguel_anterior: true, aluguel_novo: true } },
         porc_parceria: true,
         data_assinatura: true,
         corretor_proprietario_id: true,
@@ -600,18 +603,20 @@ export default async function DashboardPage({
   }
 
   for (const t of transacoesPeriodo) {
-    const honorario = Number(t.valor_transacao) * Number(t.porc_honorario ?? 0);
+    // valor da assinatura: reajustes posteriores não mudam o que foi gerado no período
+    const valorAssinado = Number(t.valor_transacao) - t.reajustes_aluguel.reduce((s, r) => s + Number(r.aluguel_novo) - Number(r.aluguel_anterior), 0);
+    const honorario = valorAssinado * Number(t.porc_honorario ?? 0);
     honorarioBruto += honorario;
 
     const linha = linhaDoMes(t.data_assinatura);
 
     if (t.tipo === "Compra e Venda") {
-      vendasValor += Number(t.valor_transacao);
+      vendasValor += valorAssinado;
       vendasQtd += 1;
       linha.vendas += 1;
       creditarCorretor(compraVendaPorParceiro, t);
     } else if (t.tipo === "Locação") {
-      locacaoValor += Number(t.valor_transacao);
+      locacaoValor += valorAssinado;
       locacaoQtd += 1;
       linha.locacoes += 1;
       if (t.status && STATUS_LOCACAO_SEM_ADM.includes(t.status)) locacaoSemAdmQtd += 1;
@@ -1017,8 +1022,16 @@ export default async function DashboardPage({
 
       <DashboardAssinaturasPendentes />
 
-      {(locacoesVencidas > 0 || solicitacoesPendentes > 0 || distratosPendentes > 0) && (
+      {(locacoesVencidas > 0 || solicitacoesPendentes > 0 || distratosPendentes > 0 || reajustesAtrasados > 0) && (
         <div className="flex flex-col gap-2 mb-4">
+          {reajustesAtrasados > 0 && (
+            <Link
+              href="/transacoes/locacao/reajustes"
+              className="text-xs bg-amber-50 border border-amber-200 text-amber-800 rounded-lg px-3 py-2 font-medium hover:bg-amber-100 transition-colors"
+            >
+              {reajustesAtrasados} locaç{reajustesAtrasados > 1 ? "ões com reajuste" : "ão com reajuste"} de aluguel a decidir. Ver em Reajustes e garantias →
+            </Link>
+          )}
           {distratosPendentes > 0 && (
             <Link
               href="/transacoes/venda"

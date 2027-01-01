@@ -9,7 +9,7 @@ import {
   nomeDoMes,
   mesmoValor,
   referenciaSugerida,
-  sugerirComposicao,
+  sugerirComHistorico,
   totais,
   type Repasse,
   type Composicao,
@@ -65,13 +65,22 @@ const INCLUIR_LOCACAO = {
   imoveis: { include: { cidades: { include: { estados: true } } } },
   clientes_transacoes_cliente_idToclientes: { include: { bancos: true } },
   clientes_transacoes_cliente_contraparte_idToclientes: { select: { nome: true } },
-  transacoes_contrapartes: { orderBy: { ordem: "asc" }, include: { clientes: { select: { nome: true } } } }
+  transacoes_contrapartes: { orderBy: { ordem: "asc" }, include: { clientes: { select: { nome: true } } } },
+  reajustes_aluguel: { orderBy: { aniversario: "desc" }, select: { valores_antes: true } }
 } satisfies Prisma.transacoesInclude;
 
 type Transacao = Prisma.transacoesGetPayload<{ include: typeof INCLUIR_LOCACAO }>;
 
 function baseDaSugestao(t: Transacao, valor: number) {
   return { aluguel: num(t.valor_transacao), condominio: num(t.condominio), taxaAdm: t.eh_administracao ? num(t.valor_administracao) : 0, valor };
+}
+
+function sugestaoDaLocacao(t: Transacao, valor: number) {
+  const anteriores = t.reajustes_aluguel.flatMap((r) => {
+    const a = r.valores_antes as { transacao: number; administracao: number | null } | null;
+    return a ? [{ aluguel: a.transacao, taxaAdm: t.eh_administracao ? num(a.administracao) : 0 }] : [];
+  });
+  return sugerirComHistorico(baseDaSugestao(t, valor), anteriores);
 }
 
 function dadosDaLocacao(t: Transacao, tipoRepasse: string) {
@@ -118,7 +127,7 @@ export async function carregarRepasses(transacaoId: string) {
     const gravada = lerComposicao(m.demonstrativo);
     // composição gravada que deixou de fechar (valor editado depois) não vale
     const vale = gravada && mesmoValor(totais(gravada.itens).liquido, valor);
-    const sugerida = sugerirComposicao(baseDaSugestao(t, valor));
+    const sugerida = sugestaoDaLocacao(t, valor);
     return {
       id: m.id,
       referente: gravada?.referente || referente(m, m.categorias_financeiras.nome),
@@ -158,7 +167,7 @@ export async function carregarDemonstrativo(movimentacaoId: string): Promise<Dad
   const locador = t?.clientes_transacoes_cliente_idToclientes ?? null;
 
   // Sugestão quando ainda não há composição gravada.
-  const itens: ItemComposicao[] = repasseLocacao && t ? sugerirComposicao(baseDaSugestao(t, valor)).itens : [{ descricao: categoria, somar: valor, diminuir: 0 }];
+  const itens: ItemComposicao[] = repasseLocacao && t ? sugestaoDaLocacao(t, valor).itens : [{ descricao: categoria, somar: valor, diminuir: 0 }];
 
   // Conta para crédito: a última usada num repasse desta locação (pode ser de terceiro); senão, a do cadastro do locador.
   let conta: ContaCredito = gravada?.conta ?? CONTA_VAZIA;

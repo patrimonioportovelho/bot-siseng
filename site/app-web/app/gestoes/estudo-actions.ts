@@ -105,7 +105,7 @@ export async function salvarImovelDoEstudoAction(area: Area, gestaoId: string, f
 }
 
 // O ponto no mapa é um extra: sem ele a amostra é salva do mesmo jeito. Imóvel do sistema usa o ponto do cadastro.
-async function pontoNoMapa(imovelOrigem: string | null, endereco: string, etiqueta: { imovel_id: string } | null) {
+async function pontoNoMapa(imovelOrigem: string | null, endereco: string, titulo: string, etiqueta: { imovel_id: string } | null) {
   const semPonto = { latitude: null, longitude: null, localizacao_origem: null };
   try {
     if (imovelOrigem) {
@@ -115,7 +115,7 @@ async function pontoNoMapa(imovelOrigem: string | null, endereco: string, etique
     const alvo = etiqueta
       ? await prisma.imoveis.findUnique({ where: { id: etiqueta.imovel_id }, select: { endereco: true, cidades: { select: { nome: true } }, lojas: { select: { nome: true } } } })
       : null;
-    return (await localizarAmostra(endereco, alvo ? cidadeDoIbge(alvo.cidades?.nome, alvo.lojas?.nome, alvo.endereco) : null)) ?? semPonto;
+    return (await localizarAmostra(endereco, alvo ? cidadeDoIbge(alvo.cidades?.nome, alvo.lojas?.nome, alvo.endereco) : null, titulo)) ?? semPonto;
   } catch (e) {
     console.error("ponto da amostra:", e instanceof Error ? e.message : e);
     return {};
@@ -145,7 +145,7 @@ export async function salvarAmostraAction(area: Area, gestaoId: string | null, f
     const origem = txt(f, "imovel_id");
     const doSistema = atual ? atual.imovel_id : origem && /^[0-9a-f-]{36}$/i.test(origem) ? origem : null;
     const dados = {
-      ...(await pontoNoMapa(doSistema, endereco, g)),
+      ...(await pontoNoMapa(doSistema, endereco, txt(f, "titulo") ?? "", g)),
       tipo_imovel: tipo && TIPOS_AMOSTRA.includes(tipo) ? tipo : null,
       titulo: txt(f, "titulo", 200),
       anunciado_por: txt(f, "anunciado_por", 120),

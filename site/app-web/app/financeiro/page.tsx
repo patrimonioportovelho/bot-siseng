@@ -303,6 +303,9 @@ export default async function FinanceiroPage({
             <Link href="/financeiro/dimob" className="text-xs border border-gray-200 text-gray-600 rounded-lg px-3 py-1.5 font-semibold whitespace-nowrap">
               Conferência DIMOB
             </Link>
+            <Link href="/financeiro/informe-rendimentos" className="text-xs border border-gray-200 text-gray-600 rounded-lg px-3 py-1.5 font-semibold whitespace-nowrap">
+              Informe de rendimentos
+            </Link>
             <Link href="/financeiro/novo" className="text-xs bg-primary text-white rounded-lg px-3 py-1.5 font-semibold whitespace-nowrap">
               + Adicionar movimentação
             </Link>

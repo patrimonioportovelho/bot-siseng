@@ -2,8 +2,8 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { formatCnpj, formatCpf, hojeInputDate } from "@/lib/format";
 import { calcularValorLocacaoSemEncargos } from "@/lib/transacoes/valores";
-import { CATEGORIAS_REPASSE_LOCACAO } from "@/lib/financeiro/demonstrativo";
-import { MESES_CURTOS, arredondar, cepDoImovel, digitos, mesesSemLancamento, valorDoMes, type ValorDoMes } from "@/lib/financeiro/dimob-regras";
+import { CATEGORIAS_REPASSE_LOCACAO, lerComposicao, mesmoValor, totais } from "@/lib/financeiro/demonstrativo";
+import { MESES_CURTOS, arredondar, cepDoImovel, daComposicao, digitos, mesesSemLancamento, valorDoMes, type ValorDoMes } from "@/lib/financeiro/dimob-regras";
 
 // Conferência dos dados do ano para a DIMOB: locações (aluguel e comissão mês a mês) e vendas intermediadas.
 
@@ -28,6 +28,8 @@ export type LocacaoDimob = {
   meses: ({ mes: number } & ValorDoMes)[];
   aluguel: number;
   comissao: number;
+  encargos: number;
+  avisos: string[]; // o que conferir nesta locação
 };
 
 export type VendaDimob = {
@@ -49,7 +51,7 @@ const INCLUIR = {
   imoveis: { select: { id: true, endereco: true, rua: true, n_predial: true, bairro: true, cep: true } },
   clientes_transacoes_cliente_idToclientes: CLIENTE,
   clientes_transacoes_cliente_contraparte_idToclientes: CLIENTE,
-  movimentacoes: { where: { pago: true }, select: { tipo: true, valor: true, data_pagamento: true, categorias_financeiras: { select: { nome: true } } } }
+  movimentacoes: { where: { pago: true }, select: { tipo: true, valor: true, data_pagamento: true, demonstrativo: true, categorias_financeiras: { select: { nome: true } } } }
 } satisfies Prisma.transacoesInclude;
 
 type Transacao = Prisma.transacoesGetPayload<{ include: typeof INCLUIR }>;
@@ -67,7 +69,7 @@ function pessoa(c: { id: string; nome: string; cpf: string | null; cnpj: string 
 function imovelDe(t: Transacao): Imovel {
   const i = t.imoveis;
   if (!i) return null;
-  const endereco = (i.endereco ?? [i.rua, i.n_predial, i.bairro].filter(Boolean).join(", ")).replace(/,\s*Brasil\s*$/i, "").trim();
+  const endereco = (i.endereco ?? [i.rua, i.n_predial, i.bairro].filter(Boolean).join(", ")).replace(/,\s*Brasil\s*$/i, "").replace(/[\s,]+$/, "");
   return { id: i.id, endereco, cep: cepDoImovel(i.cep, i.endereco) };
 }
 
@@ -90,7 +92,8 @@ function montarLocacao(t: Transacao, ano: number, hoje: string): { locacao: Loca
     taxa: Number(t.tx_administracao ?? 0),
     administrada: !!t.eh_administracao
   };
-  const porMes = new Map<number, { recebido: number; taxa: number; repasse: number }>();
+  // detalhado: soma dos repasses do mês que têm composição; semDetalhe: algum repasse do mês não tem
+  const porMes = new Map<number, { recebido: number; taxa: number; repasse: number; semDetalhe: boolean; detalhado: ReturnType<typeof daComposicao> }>();
   for (const m of t.movimentacoes) {
     if (!m.data_pagamento || m.data_pagamento.getUTCFullYear() !== ano) continue;
     const categoria = m.categorias_financeiras.nome;
@@ -101,14 +104,27 @@ function montarLocacao(t: Transacao, ano: number, hoje: string): { locacao: Loca
       : null;
     if (!campo) continue;
     const mes = m.data_pagamento.getUTCMonth() + 1;
-    const soma = porMes.get(mes) ?? { recebido: 0, taxa: 0, repasse: 0 };
+    const soma = porMes.get(mes) ?? { recebido: 0, taxa: 0, repasse: 0, semDetalhe: false, detalhado: null };
     soma[campo] += Number(m.valor);
+    if (campo === "repasse") {
+      const gravada = lerComposicao(m.demonstrativo);
+      // composição que deixou de fechar com o valor lançado não vale
+      const itens = gravada && mesmoValor(totais(gravada.itens).liquido, Number(m.valor)) ? daComposicao(gravada.itens) : null;
+      if (!itens) soma.semDetalhe = true;
+      else {
+        const d = soma.detalhado ?? { aluguel: 0, comissao: 0, encargos: 0 };
+        soma.detalhado = { aluguel: d.aluguel + itens.aluguel, comissao: d.comissao + itens.comissao, encargos: d.encargos + itens.encargos };
+      }
+    }
     porMes.set(mes, soma);
   }
   const meses = [...porMes.entries()]
     .sort(([a], [b]) => a - b)
     .flatMap(([mes, soma]) => {
-      const v = valorDoMes(soma, contrato);
+      const d = soma.semDetalhe ? null : soma.detalhado;
+      const v: ValorDoMes | null = d
+        ? { aluguel: arredondar(d.aluguel), comissao: arredondar(d.comissao), encargos: arredondar(d.encargos), aviso: "", calculado: false }
+        : valorDoMes(soma, contrato);
       return v ? [{ mes, ...v }] : [];
     });
 
@@ -128,7 +144,9 @@ function montarLocacao(t: Transacao, ano: number, hoje: string): { locacao: Loca
     contrato: dia(t.data_assinatura),
     meses,
     aluguel: arredondar(meses.reduce((s, m) => s + m.aluguel, 0)),
-    comissao: arredondar(meses.reduce((s, m) => s + m.comissao, 0))
+    comissao: arredondar(meses.reduce((s, m) => s + m.comissao, 0)),
+    encargos: arredondar(meses.reduce((s, m) => s + m.encargos, 0)),
+    avisos: []
   };
 
   const pendencias = pendenciasDeCadastro(t, [["Locador", locacao.locador], ["Locatário", locacao.locatario]], imovel);
@@ -146,6 +164,7 @@ function montarLocacao(t: Transacao, ano: number, hoje: string): { locacao: Loca
   if (locacao.locador.documento.length === 14 && locacao.locatario.documento.length === 18) {
     pendencias.push({ texto: "locador pessoa física e locatário empresa: conferir imposto retido", ...onde });
   }
+  locacao.avisos = pendencias.map((p) => p.texto);
   return { locacao, pendencias };
 }
 
@@ -172,6 +191,24 @@ function montarVenda(t: Transacao): { venda: VendaDimob; pendencias: Pendencia[]
   else if (venda.recebido && Math.abs(venda.recebido - venda.comissao) >= 1) pendencias.push({ texto: "comissão recebida diferente da calculada", ...onde });
   if (t.tem_parceria) pendencias.push({ texto: "venda com parceria: confirmar a comissão que é só de vocês", ...onde });
   return { venda, pendencias };
+}
+
+// Duas locações do mesmo endereço recebendo no mesmo mês costuma ser contrato que foi trocado e não cancelado.
+function imovelRepetido(locacoes: LocacaoDimob[]): Pendencia[] {
+  const porEndereco = new Map<string, LocacaoDimob[]>();
+  for (const l of locacoes) {
+    const chave = l.imovel?.endereco.toLowerCase().replace(/\s+/g, " ");
+    if (chave) porEndereco.set(chave, [...(porEndereco.get(chave) ?? []), l]);
+  }
+  const texto = "mesmo endereço com outra locação no mesmo mês";
+  return [...porEndereco.values()].flatMap((lista) =>
+    lista
+      .filter((l) => lista.some((o) => o !== l && o.meses.some((m) => l.meses.some((n) => n.mes === m.mes))))
+      .map((l) => {
+        l.avisos.push(texto);
+        return { texto, onde: `Locação ${l.codigo} – ${l.locador.nome}`, href: `/transacoes/${l.id}` };
+      })
+  );
 }
 
 export async function carregarDimob(ano: number) {
@@ -207,6 +244,7 @@ export async function carregarDimob(ano: number) {
       pendencias.push(...r.pendencias);
     }
   }
+  pendencias.push(...imovelRepetido(locacoes));
   locacoes.sort((a, b) => a.locador.nome.localeCompare(b.locador.nome, "pt-BR"));
 
   // o mesmo cliente ou imóvel aparece em várias transações: uma pendência só

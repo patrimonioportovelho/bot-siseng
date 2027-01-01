@@ -81,6 +81,11 @@ export type AchadoIbge = { exato: boolean; latitude: number; longitude: number; 
 const MAIOR_ESPALHAMENTO_M = 300; // mesmo nome e número em lugares distantes: não dá para saber qual é
 const MAIOR_DIFERENCA_DE_NUMERO = 60;
 
+// Em rodovia e estrada o "número" costuma ser o km ou nada: número vizinho pode cair a dezenas de quilômetros.
+const SEM_APROXIMACAO = new Set(["br", "linha", "ramal", "rodovia", "estrada"]);
+// Nome que se repete pela cidade: só vale se o CEP ou o bairro confirmarem qual é.
+const NOME_GENERICO = /^(projetada|sem denominacao|principal|[a-z]|\d{1,2})\b/;
+
 export async function procurarNoIbge(e: { cidade: CidadeIbge; rua: string; numero: string; cep?: string | null; bairro?: string | null }): Promise<AchadoIbge | null> {
   const numero = numeroDe(e.numero);
   const chave = chaveRua(e.rua);
@@ -91,11 +96,13 @@ export async function procurarNoIbge(e: { cidade: CidadeIbge; rua: string; numer
   });
   const cep = cepFormatado(e.cep);
   const bairro = limpo(e.bairro);
+  const generica = NOME_GENERICO.test(chave) && chave.split(" ").length < 3;
   const tipo = tipoDaRua(e.rua);
   const preferir = (todas: Linha[]) => {
     // "Rua Amazonas" e "Avenida Amazonas" são ruas diferentes: quando há o mesmo tipo, fica só ele
     const doTipo = tipo ? todas.filter((x) => tipoDaRua(x.logradouro) === tipo) : [];
-    const l = doTipo.length ? doTipo : todas;
+    let l = doTipo.length ? doTipo : todas;
+    if (generica) l = l.filter((x) => (cep && cep !== "76890-000" && x.cep === cep) || (bairro && limpo(x.bairro) === bairro));
     // 76890-000 é o CEP geral de Jaru: não distingue nada
     if (cep && cep !== "76890-000") {
       const f = l.filter((x) => x.cep === cep);
@@ -111,6 +118,7 @@ export async function procurarNoIbge(e: { cidade: CidadeIbge; rua: string; numer
   let candidatos = preferir(linhas.filter((x) => x.numero === numero));
   const mesmoNumero = candidatos.length > 0;
   if (!mesmoNumero) {
+    if (SEM_APROXIMACAO.has(tipo)) return null;
     const perto = preferir(linhas);
     if (!perto.length) return null;
     const menor = Math.min(...perto.map((x) => Math.abs(x.numero - numero)));
